@@ -327,3 +327,46 @@ Phase 5 instructions referenced WRITE_OFF as a type to render. Agent didn't cros
 **Rule learned:** Locked Surface Contract supersedes Module Template for terminology. When §6 doesn't cover a state, derive from §3.3 + §3.5 and note the gap.
 
 **Skill file:** `skills/skill-013-assertion-terminology-fix.md`
+
+---
+
+## Step 14: Payment OS v2.0.1 Rerun — Full Process (2026-04-05)
+
+**What was done:** Reran the complete Module Template Agent + Surface Contract Agent process against Payment OS v2.0.1 (replacing v1.8). Four sub-steps executed with conformance checks after each.
+
+### Sub-step 1: Ingest + Diff
+- Ingested Payment OS v2.0.1 LOCKED (from Downloads)
+- Classified 15 structural changes + 5 cosmetic changes from v1.8→v2.0.1
+- Highest-impact: D-01 (INITIATED state removed — atomic withdrawal), D-04 (Enforcement removed as direct dependency)
+
+### Sub-step 2: Update OS Index — PASS
+- Payment OS entry rewritten for v2.0.1
+- New sections: wallet mutation priority, consumed events, emitted events
+- 13/15 structural changes reflected (2 acceptable omissions for index granularity)
+
+### Sub-step 3: Update Wallet Module Design v1.0→v1.1 — PASS (after correction)
+- 13 of 15 diff items applied to module
+- Initially deferred 4 items to contract (D-06, D-08, D-09, D-12) — **wrong**. Founder challenged. Fixed all 4.
+- Root cause: classified diffs by format (HTTP codes → contract) instead of content (CSP experience → module)
+- **Rule 15 added** to agent instructions: diff classification by content, not format
+- 2 correctly deferred (D-13 already done, D-15 invariant-level)
+
+### Sub-step 4: Surface Contract v2.0 — PASS (13-point conformance)
+- Full rewrite from scratch, all 4 sections (§1-§4)
+- 6 endpoints, 58 label keys, 60 invariants, 8 behavioral assertions
+- All 13 conformance checks passed
+- Key v2.0.1 changes reflected: atomic withdrawal (no INITIATED), no Enforcement dependency, mutation priority, AVAILABLE_BALANCE for transfers, FROZEN exit follows posture mapping, SETTLING irreversible, STRICT replaces COMMITTED, single failure reason (BANKING_FAILURE)
+- 2 pending confirmations carried forward (PC-01 WRITE_OFF entry type, PC-02 wallet entry type names) — OS v2.0.1 doesn't resolve these. Amendment v2.0.2 exists but NOT applied per founder instruction.
+
+### Rules learned in this step
+- Rule 15: Diff classification by content (what it AFFECTS) not format (what it LOOKS LIKE)
+- Module is CSP's reality — if a change affects what CSP sees/does/experiences, it belongs in the module
+
+**Outputs:**
+- `docs/os/payments/base/Payment_Settlement_OS_v2_0_1_LOCKED.md` (new OS file)
+- `docs/reference/OS_Index.md` (Payment OS entry updated)
+- `docs/modules/wallet/module-design.md` (v1.1)
+- `docs/modules/wallet/surface-contract-v2.md` (v2.0)
+- `~/Documents/Wallet_Surface_Contract_v2.md`
+
+**Skill file:** `skills/skill-014-os-rerun-process.md`

@@ -57,3 +57,34 @@ Running record of all actions taken in this project.
 **Output:** `docs/reference/OS_Index.md` — 14 structured summaries (~280 lines total)
 
 **Skill file:** `skills/skill-002-os-index-build.md`
+
+---
+
+## Step 3: Module Template Agent Setup (2026-04-05)
+
+**What was done:**
+1. Read and analyzed Module Design Template v1.3 (from `~/Documents/App Design/`)
+2. Located Constitution v2.1 (from `~/Documents/CSP App Build/phase-0/`)
+3. Copied both reference documents into `docs/reference/`:
+   - `Module_Design_Template_v1_3.md` — the template to fill for each screen/module
+   - `Constitution_v2_1.md` — permission model (§3 Owner/Admin/Technician), urgency logic (§4)
+4. Created `MODULE_TEMPLATE_AGENT_INSTRUCTIONS.md` in `docs/reference/` — the full operating procedure for the Module Template Agent
+5. Updated README.md with new reference docs
+6. Created skill file documenting the agent design approach
+
+**Module Template Agent workflow:**
+- INPUT: Screen name + CSP questions (from founder)
+- Phase 1: Map CSP questions → OS ownership via OS_Index.md
+- Phase 2: Load only relevant OS docs (Primary + Secondary)
+- Phase 3: Fill Module Design Template v1.3 §0–§9
+- Phase 4: Validate (exact OS enums, no invented states/actions, gaps flagged)
+- OUTPUT: Filled module template in `/docs/modules/{screen-name}/module-design.md`
+
+**Hard rules enforced:**
+- Never invent states — exact OS enum values only
+- Never invent actions — must map to OS transition
+- Never read OSes not in the SERVES list
+- CSP questions with no OS authority → flagged as gap
+- §10 is never filled (derived layers come after lock)
+
+**Skill file:** `skills/skill-003-module-template-agent.md`

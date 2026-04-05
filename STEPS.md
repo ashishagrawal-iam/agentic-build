@@ -213,3 +213,30 @@ Exit OS doesn't answer any of the 5 CSP questions directly. It is the upstream t
 
 **Output:** `docs/review/conformance-review-v1.md`
 **Skill file:** `skills/skill-008-conformance-review.md`
+
+---
+
+## Step 9: Surface Contract v1.0→v1.1 — Four Founder Fixes (2026-04-05)
+
+**What was done:**
+1. **walletStateReason → exact OS terms:** FINANCIAL_HOLD (Comp OS §3), PAYOUT_FROZEN (Comp OS §3), EXIT_TRIGGERED (Exit OS S5), EXIT_COMPLETED (Exit OS S6). Replaced invented terms FPV_INVESTIGATION, SUSPENSION, EXIT_IN_PROGRESS, EXIT_COMPLETE.
+2. **Display-formatted amounts for GET responses:** All monetary fields in GET responses now return display-formatted strings ("₹12,500"). POST requests use paise (int64). Error responses use paise. [Constitution §13 Rule 1: no business logic in app.]
+3. **Removed compensationPosture from GET /wallet:** Wallet shows wallet truth. Compensation posture belongs on Earnings screen (M2). walletStateReason already explains why via exact OS terms. Removed field + §2.9 labels + INV-SC-39/40.
+4. **Removed depositPool from GET /wallet:** Wallet Home is decision surface ("withdraw or not"). Deposit info belongs on GET /wallet/deposit (Screen 4). Removed object from §1.1.
+
+**Root causes:**
+- walletStateReason: treated as UX explanation instead of OS mirror. No rule existed to prevent this.
+- Amounts: didn't read Constitution §13. Input said "§3 permissions" — stopped there.
+- compensationPosture: added "helpful context" without checking screen purpose. Placement check missing.
+- depositPool: same — put everything on home without checking Visual Spec / Module §7.
+
+**Process improvements (added to agent instructions v1.2→v1.3):**
+- Rule 9: Reason fields use exact OS trigger terms
+- Rule 10: Read entire Constitution, not just cited sections
+- Rule 11: Every field needs placement check (OS existence + screen belonging)
+- Rule 12: GET = display-formatted, POST = paise, Error = paise
+
+**Note on wallet state names:** Founder initially suggested HOLD/SETTLING were wrong (should be RESTRICTED/SUSPENDED). After verification against Payment OS v1.8 §4.1, confirmed HOLD/SETTLING are correct OS terms. Founder confirmed — keep as-is.
+
+**Output:** `docs/modules/wallet/surface-contract.md` (v1.1)
+**Skill file:** `skills/skill-009-contract-v1-1-fixes.md`

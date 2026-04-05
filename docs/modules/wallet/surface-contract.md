@@ -2,7 +2,8 @@
 
 **Module:** Wallet (All 6 Screens)
 **Generated:** 2026-04-05
-**Source:** Wallet Module Design v1.0 + Payment OS v1.8 + Compensation OS v1.9 + Asset Custody OS v1.5 + Exit OS v1.7 + Constitution v2.1 §3
+**Version:** v1.1
+**Source:** Wallet Module Design v1.0 + Payment OS v1.8 + Compensation OS v1.9 + Asset Custody OS v1.5 + Exit OS v1.7 + Constitution v2.1 §3 + §13
 **Rule:** This contract is the ONLY document both backend and UX build against. If it's not here, neither side builds it.
 
 ---
@@ -20,10 +21,12 @@ Returns wallet overview: balances, state, eligibility, settlement schedule.
 // Auth: Owner OR Admin (both can view — Constitution §3)
 {
   // === Balances (Payment OS §4.4) ===
-  "walletBalance": 18450,              // paise. WALLET_BALANCE. Total ledger balance. [PS §4.4]
-  "reservedForSettlement": 3200,        // paise. RESERVED_FOR_SETTLEMENT. Earmarked amount. [PS §4.4]
-  "availableBalance": 15250,            // paise. AVAILABLE_BALANCE = walletBalance - reservedForSettlement. Derived. [PS §4.4]
-  "pendingLiability": 800,              // paise. Total outstanding liability. Separate ledger. [PS §5.2]
+  // GET responses use display-formatted strings. Server owns formatting. App renders as-is.
+  // Constitution §13 Rule 1: no business logic in app. Currency formatting is business logic.
+  "walletBalance": "₹184.50",          // display-formatted. WALLET_BALANCE. Total ledger balance. [PS §4.4]
+  "reservedForSettlement": "₹32.00",   // display-formatted. RESERVED_FOR_SETTLEMENT. Earmarked amount. [PS §4.4]
+  "availableBalance": "₹152.50",       // display-formatted. AVAILABLE_BALANCE = walletBalance - reservedForSettlement. Derived. [PS §4.4]
+  "pendingLiability": "₹8.00",         // display-formatted. Total outstanding liability. Separate ledger. [PS §5.2]
 
   // === Wallet State (Payment OS §4.1) ===
   "walletState": "ACTIVE",
@@ -31,16 +34,18 @@ Returns wallet overview: balances, state, eligibility, settlement schedule.
   // [PS §4.1] — follows Compensation posture. Payment OS never independently changes this.
 
   "walletStateReason": null,
-  // nullable. Populated when walletState != ACTIVE.
-  // Values: "FPV_INVESTIGATION" (HOLD) | "SUSPENSION" (FROZEN) | "EXIT_IN_PROGRESS" (SETTLING) | "EXIT_COMPLETE" (CLOSED)
-  // [PS §4.1 + Enforcement OS §3 + Exit OS §4.5]
+  // nullable. Populated when walletState != ACTIVE. Uses exact OS trigger terms.
+  // Values: "FINANCIAL_HOLD" (HOLD) | "PAYOUT_FROZEN" (FROZEN) | "EXIT_TRIGGERED" (SETTLING) | "EXIT_COMPLETED" (CLOSED)
+  // Sources: HOLD/FROZEN → Compensation OS §3 posture terms. SETTLING/CLOSED → Exit OS lifecycle terms.
+  // Rationale: SETTLING and CLOSED both map to COMP_STATE_SETTLED — Compensation OS can't distinguish them.
+  //   The distinction comes from Exit OS (S5 entry vs S6 complete). Use Exit OS terms for both.
 
   // === Settlement (Payment OS §5.1) ===
   "settlement": {
     "cadence": "TWICE_WEEKLY",          // [PS §5.1] — system-defined, non-configurable
     "nextSettlementDate": "2026-04-07T23:00:00+05:30",  // ISO 8601. [PS §5.1]
     "lastSettlement": {
-      "amount": 12400,                  // paise. [PS Appendix A Level 1]
+      "amount": "₹124.00",             // display-formatted. [PS Appendix A Level 1]
       "date": "2026-04-03T23:00:00+05:30",
       "status": "COMPLETED"             // enum: "COMPLETED" | "PROCESSING" | "FAILED"
     },
@@ -56,31 +61,25 @@ Returns wallet overview: balances, state, eligibility, settlement schedule.
     "withdrawalsToday": 1,              // count of withdrawals initiated today. [PS §4 P176]
     "maxWithdrawalsPerDay": 3,          // P176 (P_PA_MAX_WITHDRAWALS_PER_DAY). [PS §4 v1.7]
     "remainingToday": 2,                // maxWithdrawalsPerDay - withdrawalsToday. Derived.
-    "minimumWithdrawal": 0,             // paise. Rs.0 — any positive balance withdrawable. [PS §5.1]
+    "minimumWithdrawal": "₹0",          // display-formatted. Rs.0 — any positive balance withdrawable. [PS §5.1]
     "blockedReason": null               // nullable. Populated when canWithdraw=false.
     // enum: "WALLET_STATE_NOT_ACTIVE" | "NOT_WITHDRAWAL_DAY" | "INSUFFICIENT_BALANCE" | "DAILY_LIMIT_REACHED" | "NOT_OWNER" | "SETTLEMENT_PROCESSING"
     // [PS §4 v1.7 + Constitution §3]
   },
 
-  // === Compensation Posture Context (Compensation OS §3 — read-only) ===
-  "compensationPosture": "COMP_STATE_FULL",
-  // enum: "COMP_STATE_FULL" | "COMP_STATE_BONUS_SUSPENDED" | "COMP_STATE_FINANCIAL_HOLD" | "COMP_STATE_PAYOUT_FROZEN" | "COMP_STATE_SETTLED"
-  // [CS §3] — shown for context. Wallet does not own this.
+  // compensationPosture: REMOVED in v1.1. Wallet shows wallet truth, not compensation truth.
+  // walletStateReason already explains WHY wallet is in a given state using exact OS posture terms.
+  // Raw COMP_STATE_* values belong on Earnings screen (M2), not Wallet Home.
 
-  // === Deposit Pool Summary (Payment OS §7.2) ===
-  "depositPool": {
-    "balance": 18000,                   // paise. current_ledger_balance. [PS §7.2]
-    "devicesIssued": 78,                // count. [PS §7.2 payload: devices_issued]
-    "devicesReturned": 3,               // count. [PS §7.2 payload: devices_returned]
-    "devicesPending": 0                 // count. [PS §7.2 payload: devices_pending]
-  },
+  // depositPool: REMOVED in v1.1. Wallet Home is a decision surface ("withdraw or not").
+  // Deposit info belongs in GET /wallet/deposit (Screen 4). Visual Spec v1.2 Screen 1 does not show deposit.
 
   // === Active Withdrawals (Payment OS §4.5) ===
   "activeWithdrawals": [
     // Only withdrawals in INITIATED state. Empty array if none.
     {
       "withdrawalId": "WD-20260405-001",
-      "amount": 5000,                   // paise
+      "amount": "₹50.00",              // display-formatted
       "status": "INITIATED",            // enum: "INITIATED" | "COMPLETED" | "FAILED". [PS §4.5]
       "initiatedAt": "2026-04-05T10:30:00+05:30",
       "timeoutAt": "2026-04-06T10:30:00+05:30"  // P192 = 24hrs from initiation. [PS §4.5]
@@ -121,9 +120,9 @@ Returns wallet ledger entries grouped by settlement cycle.
   },
 
   "summary": {
-    "totalCredits": 15600,              // paise. Sum of all credits in cycle.
-    "totalDebits": 3200,                // paise. Sum of all debits in cycle.
-    "netAmount": 12400                  // paise. credits - debits.
+    "totalCredits": "₹156.00",         // display-formatted. Sum of all credits in cycle.
+    "totalDebits": "₹32.00",           // display-formatted. Sum of all debits in cycle.
+    "netAmount": "₹124.00"             // display-formatted. credits - debits.
   },
 
   "entries": [
@@ -134,7 +133,7 @@ Returns wallet ledger entries grouped by settlement cycle.
       // enum (credits): "BASE_PAYOUT" | "BONUS_CREDIT" | "FPV_RELEASED" | "INTERVENTION_SUPPORT"
       // enum (debits): "CARRY_FEE" | "NETBOX_SECURITY_DEDUCTION" | "FPV_DEDUCTION" | "LIABILITY_AUTO_ADJUST"
       // [PS §4.6, PS Appendix B]
-      "amount": 300,                    // paise. C01 = ₹300 per recharge. [CS §4 C01]
+      "amount": "₹3.00",                // display-formatted. C01 = ₹300 per recharge. [CS §4 C01]
       "direction": "CREDIT",            // enum: "CREDIT" | "DEBIT"
       "timestamp": "2026-04-02T14:30:00+05:30",
       "sourceRef": "RCHG-20260402-042", // reference to triggering event (recharge ID, netbox ID, etc.)
@@ -147,7 +146,7 @@ Returns wallet ledger entries grouped by settlement cycle.
     {
       "entryId": "ENT-20260402-0087",
       "entryType": "CARRY_FEE",
-      "amount": 50,                     // paise. C04 per day per idle device. [CS §4 C04]
+      "amount": "₹0.50",                // display-formatted. C04 per day per idle device. [CS §4 C04]
       "direction": "DEBIT",
       "timestamp": "2026-04-02T23:00:00+05:30",
       "sourceRef": "NB-0034",
@@ -160,7 +159,7 @@ Returns wallet ledger entries grouped by settlement cycle.
     {
       "entryId": "ENT-20260402-0090",
       "entryType": "LIABILITY_AUTO_ADJUST",
-      "amount": 800,                    // paise. 100% of incoming credit until liability=0. [PS §5.2]
+      "amount": "₹8.00",                // display-formatted. 100% of incoming credit until liability=0. [PS §5.2]
       "direction": "DEBIT",
       "timestamp": "2026-04-02T23:00:00+05:30",
       "sourceRef": "LIA-20260401-001",
@@ -190,9 +189,9 @@ Returns deposit pool balance and deposit ledger entries.
 // GET /wallet/deposit
 // Auth: Owner OR Admin (both can view — Constitution §3)
 {
-  "balance": 18000,                     // paise. current_ledger_balance. [PS §7.2]
-  "creditedBalance": 20000,             // paise. Total credits historically. [PS §7.2 payload]
-  "claimedBalance": 2000,               // paise. Total debits (claims) historically. [PS §7.2 payload]
+  "balance": "₹180.00",                // display-formatted. current_ledger_balance. [PS §7.2]
+  "creditedBalance": "₹200.00",        // display-formatted. Total credits historically. [PS §7.2 payload]
+  "claimedBalance": "₹20.00",          // display-formatted. Total debits (claims) historically. [PS §7.2 payload]
   "devicesIssued": 78,
   "devicesReturned": 3,
   "devicesPending": 0,
@@ -200,7 +199,7 @@ Returns deposit pool balance and deposit ledger entries.
   // === Transfer eligibility (Payment OS §4.6) ===
   "canTransferFromWallet": true,        // walletState=ACTIVE AND role=OWNER|ADMIN. [PS §4.6 + Constitution §3]
   "transferBlockedReason": null,        // nullable. enum: "WALLET_STATE_NOT_ACTIVE" | null
-  // [PS §4.6: transfer blocked in HOLD, FROZEN, SETTLING, CLOSED]
+  // [PS §4.6: transfer blocked in HOLD, FROZEN, SETTLING, CLOSED states]
 
   "entries": [
     {
@@ -208,13 +207,13 @@ Returns deposit pool balance and deposit ledger entries.
       "entryType": "INITIAL_DEPOSIT",
       // enum: "INITIAL_DEPOSIT" | "DEVICE_ISSUED" | "DEVICE_RETURN_CREDIT" | "DAMAGE_CLAIM" | "LOSS_RECOVERY" | "SECURITY_PAID" | "SECURITY_FROM_WALLET" | "SETTLEMENT_RELEASE"
       // [PS §7.2]
-      "amount": 20000,                  // paise. Rs.20,000 onboarding deposit. [PS §7.2]
+      "amount": "₹200.00",              // display-formatted. Rs.20,000 onboarding deposit. [PS §7.2]
       "direction": "CREDIT",            // enum: "CREDIT" | "DEBIT"
       "timestamp": "2026-01-15T10:00:00+05:30",
       "netboxId": null,                 // nullable. Present for device-specific entries (DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY).
       "conditionRef": null,             // nullable. Present for DAMAGE_CLAIM, LOSS_RECOVERY. [PS §7.2 payload]
       // cashStatus: INTERNAL ONLY — not exposed to CSP per Module §2.3. CSP sees reserveBadge (PROVISIONAL/COMMITTED).
-      "runningBalance": 20000,          // paise. Balance after this entry.
+      "runningBalance": "₹200.00",      // display-formatted. Balance after this entry.
       "correctionRef": null             // nullable. References correction if this is an adjustment. [PS §7.2 payload]
     },
     {
@@ -226,7 +225,7 @@ Returns deposit pool balance and deposit ledger entries.
       "netboxId": "NB-0012",
       "conditionRef": "COND-20260320-001",  // references Asset Custody OS condition classification
       // cashStatus: INTERNAL ONLY — not exposed to CSP.
-      "runningBalance": 18000,
+      "runningBalance": "₹180.00",
       "correctionRef": null
     }
   ],
@@ -252,7 +251,7 @@ Owner-only action. Passes 4-gate validation.
 // POST /wallet/withdraw
 // Auth: Owner ONLY (Constitution §3: Admin cannot take money OUT)
 {
-  "amount": 10000                       // paise. Must be > 0 and <= availableBalance. [PS §4 withdrawal gate]
+  "amount": 10000                       // paise (int64). POST requests use paise. Must be > 0 and <= availableBalance. [PS §4 withdrawal gate]
 }
 ```
 
@@ -273,12 +272,12 @@ Owner-only action. Passes 4-gate validation.
 ```jsonc
 {
   "withdrawalId": "WD-20260405-002",
-  "amount": 10000,                      // paise
+  "amount": "₹100.00",                 // display-formatted (success response is a GET-like read)
   "status": "INITIATED",               // [PS §4.5]
   "initiatedAt": "2026-04-05T11:00:00+05:30",
   "timeoutAt": "2026-04-06T11:00:00+05:30",   // P192 = 24hrs. [PS §4.5]
-  "walletBalanceBefore": 18450,         // [PS §4.5 WITHDRAWAL_INITIATED payload]
-  "availableBalanceAfter": 5250,        // [PS §4.5 WITHDRAWAL_INITIATED payload]
+  "walletBalanceBefore": "₹184.50",    // display-formatted. [PS §4.5 WITHDRAWAL_INITIATED payload]
+  "availableBalanceAfter": "₹52.50",   // display-formatted. [PS §4.5 WITHDRAWAL_INITIATED payload]
   "remainingWithdrawalsToday": 1
 }
 ```
@@ -291,7 +290,7 @@ Owner-only action. Passes 4-gate validation.
   "reason": "NOT_WITHDRAWAL_DAY",
   // enum: "NOT_OWNER" | "WALLET_STATE_NOT_ACTIVE" | "NOT_WITHDRAWAL_DAY" | "INSUFFICIENT_BALANCE" | "DAILY_LIMIT_REACHED" | "INVALID_AMOUNT" | "SETTLEMENT_PROCESSING"
   "nextWithdrawalDay": "2026-04-07",    // nullable. Present when reason = NOT_WITHDRAWAL_DAY.
-  "availableBalance": 15250             // paise. Current available balance (for INSUFFICIENT_BALANCE context).
+  "availableBalance": 15250             // paise (int64). Error responses use paise for computation context.
 }
 ```
 
@@ -308,7 +307,7 @@ Returns all withdrawal lifecycle records.
   "withdrawals": [
     {
       "withdrawalId": "WD-20260405-001",
-      "amount": 5000,                   // paise
+      "amount": "₹50.00",              // display-formatted
       "status": "COMPLETED",
       // enum: "INITIATED" | "COMPLETED" | "FAILED"
       // [PS §4.5]
@@ -318,17 +317,17 @@ Returns all withdrawal lifecycle records.
       "failureReason": null,            // nullable. Present when FAILED.
       // enum: "BANKING_FAILURE" | "TIMEOUT" | "FREEZE_INTERVENED"
       // [PS §4.5]
-      "walletBalanceAfter": 13450       // [PS §4.5 WITHDRAWAL_COMPLETED payload]
+      "walletBalanceAfter": "₹134.50"   // display-formatted. [PS §4.5 WITHDRAWAL_COMPLETED payload]
     },
     {
       "withdrawalId": "WD-20260401-003",
-      "amount": 8000,
+      "amount": "₹80.00",
       "status": "FAILED",
       "initiatedAt": "2026-04-01T09:00:00+05:30",
       "completedAt": null,
       "failedAt": "2026-04-02T09:00:00+05:30",  // P192 timeout
       "failureReason": "TIMEOUT",
-      "walletBalanceAfter": 16200
+      "walletBalanceAfter": "₹162.00"
     }
   ],
 
@@ -353,7 +352,7 @@ Owner or Admin can transfer wallet balance to deposit pool.
 // POST /wallet/deposit/transfer
 // Auth: Owner OR Admin (Constitution §3: Admin can add money IN)
 {
-  "amount": 2000                        // paise. Must be > 0. Must not cause wallet balance < 0. [PS §4.6 + INV-PAY-02]
+  "amount": 2000                        // paise (int64). POST requests use paise. Must be > 0. Must not cause wallet balance < 0. [PS §4.6 + INV-PAY-02]
 }
 ```
 
@@ -373,13 +372,13 @@ Owner or Admin can transfer wallet balance to deposit pool.
   "correlationId": "XFR-20260405-001",  // shared across both ledger entries. [PS §4.6]
   "walletDebit": {
     "entryType": "NETBOX_SECURITY_DEDUCTION",  // [PS §4.6]
-    "amount": 2000,
-    "walletBalanceAfter": 16450
+    "amount": "₹20.00",                       // display-formatted
+    "walletBalanceAfter": "₹164.50"
   },
   "depositCredit": {
     "entryType": "SECURITY_FROM_WALLET",       // [PS §4.6]
-    "amount": 2000,
-    "depositBalanceAfter": 20000
+    "amount": "₹20.00",                       // display-formatted
+    "depositBalanceAfter": "₹200.00"
   }
 }
 ```
@@ -391,7 +390,7 @@ Owner or Admin can transfer wallet balance to deposit pool.
   "error": "TRANSFER_REJECTED",
   "reason": "WALLET_STATE_NOT_ACTIVE",
   // enum: "NOT_AUTHORIZED" | "WALLET_STATE_NOT_ACTIVE" | "INSUFFICIENT_BALANCE" | "INVALID_AMOUNT"
-  "walletBalance": 18450
+  "walletBalance": 18450               // paise (int64). Error responses use paise for computation context.
 }
 ```
 
@@ -413,14 +412,14 @@ Every key the server may return and frontend may render. Hindi + English. No key
 | `wallet.state.settling` | Exit Settlement | निकास निपटान |
 | `wallet.state.closed` | Closed | बंद |
 
-## 2.2 Wallet State Reason Labels (Payment OS §4.1 + Enforcement OS §3)
+## 2.2 Wallet State Reason Labels (Compensation OS §3 + Exit OS §4.5)
 
 | Key | English | Hindi |
 |-----|---------|-------|
-| `wallet.reason.fpvInvestigation` | Under investigation — withdrawals paused | जांच चल रही है — निकासी रुकी |
-| `wallet.reason.suspension` | Account suspended — payouts frozen | खाता निलंबित — भुगतान रुका |
-| `wallet.reason.exitInProgress` | Exit in progress — settlement underway | निकास चालू — निपटान जारी |
-| `wallet.reason.exitComplete` | Exit complete — account closed | निकास पूर्ण — खाता बंद |
+| `wallet.reason.financialHold` | Financial hold — withdrawals paused | वित्तीय होल्ड — निकासी रुकी |
+| `wallet.reason.payoutFrozen` | Payout frozen | भुगतान फ़्रीज़ |
+| `wallet.reason.exitTriggered` | Exit in progress — settlement underway | निकास चालू — निपटान जारी |
+| `wallet.reason.exitCompleted` | Exit complete — account closed | निकास पूर्ण — खाता बंद |
 
 ## 2.3 Withdrawal Blocked Reason Labels (Payment OS §4 + Constitution §3)
 
@@ -487,15 +486,9 @@ Every key the server may return and frontend may render. Hindi + English. No key
 | `settlement.posture.verified` | Verified | सत्यापित |
 | `settlement.posture.unverified` | Pending Verification | सत्यापन लंबित |
 
-## 2.9 Compensation Posture Labels (Compensation OS §3 — shown as context)
+## 2.9 Compensation Posture Labels
 
-| Key | English | Hindi |
-|-----|---------|-------|
-| `posture.full` | Normal | सामान्य |
-| `posture.bonusSuspended` | Bonus Paused | बोनस रुका |
-| `posture.financialHold` | Financial Hold | वित्तीय होल्ड |
-| `posture.payoutFrozen` | Payout Frozen | भुगतान फ़्रीज़ |
-| `posture.settled` | Settled — Exit | निपटाया — निकास |
+**REMOVED in v1.1** — `compensationPosture` removed from GET /wallet. Wallet shows wallet truth via `walletStateReason` (exact OS terms). Raw COMP_STATE_* values belong on Earnings screen (M2).
 
 ## 2.10 CTA Labels (Module Design §4.1)
 
@@ -539,12 +532,12 @@ One-line testable assertions. Binary pass/fail.
 | ID | Invariant |
 |---|---|
 | INV-SC-01 | `walletState` is always one of: `ACTIVE`, `HOLD`, `FROZEN`, `SETTLING`, `CLOSED`. No other value permitted. |
-| INV-SC-02 | When `walletState = ACTIVE`, `withdrawalEligibility.canWithdraw` may be true (if all other gates pass). When `walletState != ACTIVE`, `canWithdraw` must be false. |
-| INV-SC-03 | `walletState` follows `compensationPosture` — server never independently sets walletState without a posture change or exit trigger. |
-| INV-SC-04 | When `walletState = HOLD`, `walletStateReason` must be `FPV_INVESTIGATION`. Never null in HOLD. |
-| INV-SC-05 | When `walletState = FROZEN`, `walletStateReason` must be `SUSPENSION`. Never null in FROZEN. |
-| INV-SC-06 | When `walletState = SETTLING`, `walletStateReason` must be `EXIT_IN_PROGRESS`. Never null in SETTLING. |
-| INV-SC-07 | When `walletState = CLOSED`, `walletStateReason` must be `EXIT_COMPLETE`. Never null in CLOSED. |
+| INV-SC-02 | When `walletState = ACTIVE`, `withdrawalEligibility.canWithdraw` may be true (if all other gates pass). When `walletState` is FROZEN, SETTLING, or CLOSED, `canWithdraw` must be false. When HOLD, `canWithdraw` follows normal gates (HOLD does not block withdrawal). |
+| INV-SC-03 | `walletState` follows Compensation posture (HOLD, FROZEN) or Exit OS lifecycle (SETTLING, CLOSED) — server never independently sets walletState. |
+| INV-SC-04 | When `walletState = HOLD`, `walletStateReason` must be `FINANCIAL_HOLD`. [Compensation OS §3: COMP_STATE_FINANCIAL_HOLD] |
+| INV-SC-05 | When `walletState = FROZEN`, `walletStateReason` must be `PAYOUT_FROZEN`. [Compensation OS §3: COMP_STATE_PAYOUT_FROZEN] |
+| INV-SC-06 | When `walletState = SETTLING`, `walletStateReason` must be `EXIT_TRIGGERED`. [Exit OS: S5 entry] |
+| INV-SC-07 | When `walletState = CLOSED`, `walletStateReason` must be `EXIT_COMPLETED`. [Exit OS: S6 complete] |
 | INV-SC-08 | When `walletState = ACTIVE`, `walletStateReason` must be null. |
 
 ## 3.2 Balance Invariants (Payment OS §4.4, §5.2)
@@ -556,7 +549,7 @@ One-line testable assertions. Binary pass/fail.
 | INV-SC-11 | `reservedForSettlement` >= 0 and <= `walletBalance`. |
 | INV-SC-12 | `availableBalance` >= 0. Derived from INV-SC-09 + INV-SC-11. |
 | INV-SC-13 | `pendingLiability` >= 0. No negative liability. |
-| INV-SC-14 | `depositPool.balance` = `depositPool.creditedBalance` - `depositPool.claimedBalance`. |
+| INV-SC-14 | `balance` = `creditedBalance` - `claimedBalance` in GET /wallet/deposit response. (depositPool removed from GET /wallet in v1.1.) |
 
 ## 3.3 Withdrawal Schedule Invariants (Payment OS §4 v1.7)
 
@@ -607,12 +600,9 @@ One-line testable assertions. Binary pass/fail.
 | INV-SC-37 | `reserveBadge` is `PROVISIONAL` when cycle status = `OPEN`. Changes to `COMMITTED` only after `SETTLEMENT_LOCKED`. |
 | INV-SC-38 | `postureVerificationStatus` is one of: `VERIFIED`, `UNVERIFIED`. No other value. [CS §3 POSTURE_UNVERIFIED] |
 
-## 3.8 Compensation Posture Invariants (Compensation OS §3)
+## 3.8 Compensation Posture Invariants
 
-| ID | Invariant |
-|---|---|
-| INV-SC-39 | `compensationPosture` is one of: `COMP_STATE_FULL`, `COMP_STATE_BONUS_SUSPENDED`, `COMP_STATE_FINANCIAL_HOLD`, `COMP_STATE_PAYOUT_FROZEN`, `COMP_STATE_SETTLED`. No other value. |
-| INV-SC-40 | Posture severity: FULL < BONUS_SUSPENDED < FINANCIAL_HOLD < PAYOUT_FROZEN < SETTLED. When multiple triggers active, highest severity wins. [CS §3] |
+**REMOVED in v1.1** — `compensationPosture` field removed from GET /wallet. Posture truth belongs on Earnings screen (M2). Wallet uses `walletStateReason` with exact OS trigger terms instead.
 
 ## 3.9 Ledger Entry Invariants (Payment OS §4.6, §7.2)
 
@@ -625,7 +615,7 @@ One-line testable assertions. Binary pass/fail.
 | INV-SC-45 | `connectionId` is non-null only for `BASE_PAYOUT` and `BONUS_CREDIT`. Null for all other wallet entry types. |
 | INV-SC-46 | `netboxId` is non-null for `CARRY_FEE`, `NETBOX_SECURITY_DEDUCTION` (wallet) and `DEVICE_ISSUED`, `DEVICE_RETURN_CREDIT`, `DAMAGE_CLAIM`, `LOSS_RECOVERY` (deposit). Null otherwise. |
 | INV-SC-47 | `conditionRef` is non-null only for deposit entries `DAMAGE_CLAIM` and `LOSS_RECOVERY`. Null otherwise. |
-| INV-SC-48 | All amounts are in paise (integer). No floating point. No negative amounts — direction indicates credit/debit. |
+| INV-SC-48 | In GET responses, all amounts are display-formatted strings. No negative amounts — direction indicates credit/debit. In POST requests, amounts are paise (int64, positive). |
 | INV-SC-49 | Every ledger entry is immutable once written. No updates, no deletes. [INV-PAY-04, E1] |
 
 ## 3.10 Exit / Settling Invariants (Exit OS §4.5, Payment OS §4.7)
@@ -641,7 +631,7 @@ One-line testable assertions. Binary pass/fail.
 
 | ID | Invariant |
 |---|---|
-| INV-SC-54 | All monetary amounts are in paise (integer). App converts to rupees for display (÷ 100). |
+| INV-SC-54 | GET responses: all monetary amounts are display-formatted strings (e.g., "₹12,500"). Server owns formatting. App renders as-is. POST requests: amounts are paise (int64). Error responses: amounts are paise (computation context). [Constitution §13 Rule 1: no business logic in app.] |
 | INV-SC-55 | All timestamps are ISO 8601 with timezone (+05:30). App renders in local format. |
 | INV-SC-56 | All enum values are UPPER_SNAKE_CASE. App maps to label keys for display. Never renders raw enum. |
 | INV-SC-57 | Nullable fields are explicitly null in JSON (not absent). App must handle null for every nullable field. |
@@ -667,6 +657,13 @@ One-line testable assertions. Binary pass/fail.
 
 ---
 
-*Wallet Surface Contract v1.0 | April 5, 2026*
-*Source: Payment OS v1.8, Compensation OS v1.9, Asset Custody OS v1.5, Exit OS v1.7, Constitution v2.1 §3*
-*57 invariants. 4 DQs resolved from existing docs. 1 DQ resolved by founder. Every field traces to OS.*
+*Wallet Surface Contract v1.1 | April 5, 2026*
+*Source: Payment OS v1.8, Compensation OS v1.9, Asset Custody OS v1.5, Exit OS v1.7, Constitution v2.1 §3 + §13*
+
+**v1.0 → v1.1 changes:**
+1. `walletStateReason`: replaced invented terms with exact OS trigger terms (FINANCIAL_HOLD, PAYOUT_FROZEN from Comp OS §3; EXIT_TRIGGERED, EXIT_COMPLETED from Exit OS)
+2. GET response amounts: display-formatted strings ("₹12,500"). POST request amounts: paise (int64). Error amounts: paise. [Constitution §13 Rule 1]
+3. Removed `compensationPosture` from GET /wallet — belongs on Earnings screen (M2), not wallet home
+4. Removed `depositPool` from GET /wallet — belongs on GET /wallet/deposit (Screen 4). Wallet Home is a decision surface.
+5. Removed §2.9 (posture labels), INV-SC-39, INV-SC-40
+6. Updated INV-SC-02 (HOLD allows withdrawal), INV-SC-04–07 (exact OS reason terms), INV-SC-14 (moved to /deposit), INV-SC-48 + INV-SC-54 (amount formatting rules)

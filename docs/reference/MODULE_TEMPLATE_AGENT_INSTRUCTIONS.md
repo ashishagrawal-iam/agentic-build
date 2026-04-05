@@ -80,6 +80,10 @@
 6. §10 is never filled — derived layers come after module lock
 7. If a Tertiary OS triggers state changes in the Primary OS, verify the OS Index lists that downstream trigger. Update OS Index if the cross-reference is missing.
 8. Tertiary OS state triggers must appear in at minimum 3 places: §2.4 events, §3.2 state→action mapping (trigger chain), §5.1 upstream consequences
+9. **Reason/state fields must use exact OS trigger terms.** Never translate FINANCIAL_HOLD to "FPV_INVESTIGATION". If two states map to the same upstream posture, use the distinguishing OS's terms.
+10. **Read entire Constitution, not just cited sections.** §3 (permissions) may be the primary reference, but §13 (no business logic in app) and other sections may also apply. Scan all sections.
+11. **Every field must pass a placement check.** "Does this field exist in the OS?" + "Does it belong on THIS endpoint?" Module §7 (non-scope) and screen purpose determine placement.
+12. **Amount formatting:** GET responses = display-formatted strings (server owns formatting). POST requests = paise (int64). Error responses = paise. [Constitution §13 Rule 1]
 
 ## DESIGN QUESTION PRE-CHECK (Mandatory)
 
@@ -117,6 +121,7 @@ Surface contract saved to: `/docs/modules/{screen-name}/surface-contract.md`
 
 ---
 
-*Module Template Agent Instructions v1.2 | April 5, 2026*
+*Module Template Agent Instructions v1.3 | April 5, 2026*
+*v1.2→v1.3: Added OS term fidelity (rule 9), full Constitution read (rule 10), placement check (rule 11), amount formatting (rule 12).*
 *v1.1→v1.2: Added DQ pre-check rule (5-step). Only Step 5 questions reach founder.*
-*v1.0→v1.1: Added Tertiary OS classification, OS Index cross-reference update rule, 3-place minimum for tertiary triggers*
+*v1.0→v1.1: Added Tertiary OS classification, OS Index cross-reference update rule, 3-place minimum for tertiary triggers.*

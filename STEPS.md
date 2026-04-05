@@ -133,4 +133,4 @@ Running record of all actions taken in this project.
 **Why tertiary (not secondary):**
 Exit OS doesn't answer any of the 5 CSP questions directly. It is the upstream trigger for 2 wallet states (SETTLING, CLOSED) that Payment OS owns. CSP never interacts with Exit OS through the wallet — they see the wallet state consequence, not the exit trigger.
 
-**Skill file:** `skills/skill-004-wallet-module.md` (updated)
+**Skill file:** `skills/skill-005-exit-os-tertiary.md`

@@ -88,3 +88,26 @@ Running record of all actions taken in this project.
 - §10 is never filled (derived layers come after lock)
 
 **Skill file:** `skills/skill-003-module-template-agent.md`
+
+---
+
+## Step 4: Wallet Module Design (2026-04-05)
+
+**What was done:**
+1. Ran Module Template Agent for screen "Wallet" (all 6 screens)
+2. **Phase 1 — Question mapping:** Mapped 5 CSP questions to OS ownership
+   - All 5 questions → Primary: Payment & Settlement OS v1.8
+   - Secondary: Compensation OS v1.9 (Q2, Q3), Enforcement OS v1.6 (Q3), Asset Custody OS v1.5 (Q4)
+3. **Phase 2 — OS loading:** Read Payment OS v1.8 (full §1-§5 + Appendix A/B), Compensation OS §3 (posture states), Enforcement OS §3 (enforcement states), Asset Custody (via index for deposit signals)
+4. **Phase 3 — Template fill:** Filled §0-§9 of Module Design Template v1.3
+5. **Phase 4 — Validation:** All states use exact OS enum values. All actions map to OS transitions. Permission model follows Constitution §3. Zero gaps flagged.
+
+**Key design decisions:**
+- Withdrawal is **Owner only** (Constitution §3: Admin cannot take money OUT)
+- Cross-ledger transfer is **Owner + Admin** (Admin can add money IN)
+- Wallet state follows Compensation posture mechanically — module never independently changes it
+- Three-balance model (WALLET_BALANCE / RESERVED_FOR_SETTLEMENT / AVAILABLE_BALANCE) is core display
+- Withdrawal CTA appears only when ALL gates pass — absent (not disabled) otherwise
+
+**Output:** `docs/modules/wallet/module-design.md`
+**Skill file:** `skills/skill-004-wallet-module.md`

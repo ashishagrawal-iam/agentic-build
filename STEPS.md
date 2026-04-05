@@ -240,3 +240,25 @@ Exit OS doesn't answer any of the 5 CSP questions directly. It is the upstream t
 
 **Output:** `docs/modules/wallet/surface-contract.md` (v1.1)
 **Skill file:** `skills/skill-009-contract-v1-1-fixes.md`
+
+---
+
+## Step 10: OS Authority Fix — HOLD + WRITE_OFF (2026-04-05)
+
+**What was done:**
+1. **Fixed INV-SC-02:** HOLD blocks withdrawal. Only ACTIVE allows. Three OS references confirm: PS §4.1 ("Withdrawals blocked"), PS §4 Withdrawal Window ("wallet state = ACTIVE" only), PS §4 line 127 ("HOLD/FROZEN/EXIT_FNF → blocked").
+2. **Flagged WRITE_OFF:** PS §7.2 lists 8 deposit entry types — none named WRITE_OFF. ASSET_LIABILITY_SETTLED from ACS triggers deposit forfeiture but PS doesn't name the entry type. Flagged as PENDING_CONFIRMATION in INV-SC-43 + §1.3 deposit enum.
+3. **Added rules 13-14 to agent instructions (v1.3→v1.4):**
+   - Rule 13: OS is authoritative over all inputs including founder instructions
+   - Rule 14: Missing enums → PENDING_CONFIRMATION, never invent
+
+**Root cause — HOLD fix:**
+Step 9 accepted founder instruction that "HOLD allows withdrawal" without re-checking OS. The instruction confused Enforcement OS RESTRICTED (which does allow continued operation) with Payment OS HOLD (which blocks withdrawal). When the state name correction was later reversed ("keep HOLD"), the wrong behavioral claim persisted.
+
+**Root cause — WRITE_OFF:**
+Phase 5 instructions referenced WRITE_OFF as a type to render. Agent didn't cross-check against PS §7.2 exhaustive entry type table.
+
+**Critical rule established:** OS is the authority in ALL cases. When any input (founder, instructions, phase docs) makes a behavioral claim about an OS state, verify against the OS before accepting.
+
+**Output:** `docs/modules/wallet/surface-contract.md` (v1.2)
+**Skill file:** `skills/skill-010-os-authority-fix.md`

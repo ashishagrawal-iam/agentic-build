@@ -2,7 +2,7 @@
 
 **Module:** Wallet (All 6 Screens)
 **Generated:** 2026-04-05
-**Version:** v1.1
+**Version:** v1.2
 **Source:** Wallet Module Design v1.0 + Payment OS v1.8 + Compensation OS v1.9 + Asset Custody OS v1.5 + Exit OS v1.7 + Constitution v2.1 §3 + §13
 **Rule:** This contract is the ONLY document both backend and UX build against. If it's not here, neither side builds it.
 
@@ -207,6 +207,7 @@ Returns deposit pool balance and deposit ledger entries.
       "entryType": "INITIAL_DEPOSIT",
       // enum: "INITIAL_DEPOSIT" | "DEVICE_ISSUED" | "DEVICE_RETURN_CREDIT" | "DAMAGE_CLAIM" | "LOSS_RECOVERY" | "SECURITY_PAID" | "SECURITY_FROM_WALLET" | "SETTLEMENT_RELEASE"
       // [PS §7.2]
+      // PENDING_CONFIRMATION: device write-off deposit forfeiture (ASSET_LIABILITY_SETTLED) has no named entry type in PS §7.2. Build spec must confirm.
       "amount": "₹200.00",              // display-formatted. Rs.20,000 onboarding deposit. [PS §7.2]
       "direction": "CREDIT",            // enum: "CREDIT" | "DEBIT"
       "timestamp": "2026-01-15T10:00:00+05:30",
@@ -532,7 +533,7 @@ One-line testable assertions. Binary pass/fail.
 | ID | Invariant |
 |---|---|
 | INV-SC-01 | `walletState` is always one of: `ACTIVE`, `HOLD`, `FROZEN`, `SETTLING`, `CLOSED`. No other value permitted. |
-| INV-SC-02 | When `walletState = ACTIVE`, `withdrawalEligibility.canWithdraw` may be true (if all other gates pass). When `walletState` is FROZEN, SETTLING, or CLOSED, `canWithdraw` must be false. When HOLD, `canWithdraw` follows normal gates (HOLD does not block withdrawal). |
+| INV-SC-02 | When `walletState = ACTIVE`, `withdrawalEligibility.canWithdraw` may be true (if all other gates pass). When `walletState` is HOLD, FROZEN, SETTLING, or CLOSED, `canWithdraw` must be false. Only ACTIVE allows withdrawal. [PS §4.1: HOLD = "Withdrawals blocked"; PS §4 Withdrawal Window: only "wallet state = ACTIVE" permits withdrawal.] |
 | INV-SC-03 | `walletState` follows Compensation posture (HOLD, FROZEN) or Exit OS lifecycle (SETTLING, CLOSED) — server never independently sets walletState. |
 | INV-SC-04 | When `walletState = HOLD`, `walletStateReason` must be `FINANCIAL_HOLD`. [Compensation OS §3: COMP_STATE_FINANCIAL_HOLD] |
 | INV-SC-05 | When `walletState = FROZEN`, `walletStateReason` must be `PAYOUT_FROZEN`. [Compensation OS §3: COMP_STATE_PAYOUT_FROZEN] |
@@ -610,7 +611,7 @@ One-line testable assertions. Binary pass/fail.
 |---|---|
 | INV-SC-41 | `entryId` is globally unique across all wallet ledger entries. |
 | INV-SC-42 | Wallet `entryType` is one of: `BASE_PAYOUT`, `BONUS_CREDIT`, `FPV_RELEASED`, `INTERVENTION_SUPPORT`, `CARRY_FEE`, `NETBOX_SECURITY_DEDUCTION`, `FPV_DEDUCTION`, `LIABILITY_AUTO_ADJUST`. No other value. |
-| INV-SC-43 | Deposit `entryType` is one of: `INITIAL_DEPOSIT`, `DEVICE_ISSUED`, `DEVICE_RETURN_CREDIT`, `DAMAGE_CLAIM`, `LOSS_RECOVERY`, `SECURITY_PAID`, `SECURITY_FROM_WALLET`, `SETTLEMENT_RELEASE`. No other value. |
+| INV-SC-43 | Deposit `entryType` is one of: `INITIAL_DEPOSIT`, `DEVICE_ISSUED`, `DEVICE_RETURN_CREDIT`, `DAMAGE_CLAIM`, `LOSS_RECOVERY`, `SECURITY_PAID`, `SECURITY_FROM_WALLET`, `SETTLEMENT_RELEASE`. No other value. **PENDING_CONFIRMATION: WRITE_OFF.** Payment OS §7.2 lists 8 entry types but does not name a distinct type for device write-off deposit forfeiture (ASSET_LIABILITY_SETTLED from ACS). ACS §4 T_WRITEOFF action 3 says "deposit_forfeited" but PS doesn't define the entry type name. Build spec must confirm: is write-off forfeiture a new entry type (e.g., `WRITE_OFF_FORFEITURE`) or mapped to `LOSS_RECOVERY`? |
 | INV-SC-44 | `direction` is one of: `CREDIT`, `DEBIT`. No other value. |
 | INV-SC-45 | `connectionId` is non-null only for `BASE_PAYOUT` and `BONUS_CREDIT`. Null for all other wallet entry types. |
 | INV-SC-46 | `netboxId` is non-null for `CARRY_FEE`, `NETBOX_SECURITY_DEDUCTION` (wallet) and `DEVICE_ISSUED`, `DEVICE_RETURN_CREDIT`, `DAMAGE_CLAIM`, `LOSS_RECOVERY` (deposit). Null otherwise. |
@@ -657,8 +658,13 @@ One-line testable assertions. Binary pass/fail.
 
 ---
 
-*Wallet Surface Contract v1.1 | April 5, 2026*
+*Wallet Surface Contract v1.2 | April 5, 2026*
 *Source: Payment OS v1.8, Compensation OS v1.9, Asset Custody OS v1.5, Exit OS v1.7, Constitution v2.1 §3 + §13*
+
+**v1.1 → v1.2 changes:**
+1. INV-SC-02: Fixed HOLD to block withdrawal. Only ACTIVE allows withdrawal. [PS §4.1, PS §4 Withdrawal Window]. Previous version incorrectly said HOLD allows withdrawal — accepted founder instruction over OS authority.
+2. INV-SC-43: Flagged WRITE_OFF as PENDING_CONFIRMATION. PS §7.2 has no named entry type for device write-off deposit forfeiture. Build spec must confirm.
+3. §1.3 deposit entry type enum: added PENDING_CONFIRMATION note for write-off.
 
 **v1.0 → v1.1 changes:**
 1. `walletStateReason`: replaced invented terms with exact OS trigger terms (FINANCIAL_HOLD, PAYOUT_FROZEN from Comp OS §3; EXIT_TRIGGERED, EXIT_COMPLETED from Exit OS)

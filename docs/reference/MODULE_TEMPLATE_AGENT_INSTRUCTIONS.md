@@ -84,6 +84,8 @@
 10. **Read entire Constitution, not just cited sections.** §3 (permissions) may be the primary reference, but §13 (no business logic in app) and other sections may also apply. Scan all sections.
 11. **Every field must pass a placement check.** "Does this field exist in the OS?" + "Does it belong on THIS endpoint?" Module §7 (non-scope) and screen purpose determine placement.
 12. **Amount formatting:** GET responses = display-formatted strings (server owns formatting). POST requests = paise (int64). Error responses = paise. [Constitution §13 Rule 1]
+13. **OS is authoritative over all other inputs — including founder instructions.** If a founder correction contradicts the OS, verify the OS. If the OS confirms itself, follow the OS and flag the discrepancy. When a correction is issued, re-verify ALL behavioral claims in the correction against the OS, not just the specific item being corrected.
+14. **When an entry type or enum is referenced in instructions but absent from the OS's exhaustive table, flag as PENDING_CONFIRMATION.** Do not invent the name. Do not silently map to an existing type. The build spec author must confirm.
 
 ## DESIGN QUESTION PRE-CHECK (Mandatory)
 
@@ -121,7 +123,8 @@ Surface contract saved to: `/docs/modules/{screen-name}/surface-contract.md`
 
 ---
 
-*Module Template Agent Instructions v1.3 | April 5, 2026*
+*Module Template Agent Instructions v1.4 | April 5, 2026*
+*v1.3→v1.4: Added OS-over-founder authority (rule 13), PENDING_CONFIRMATION for missing enums (rule 14).*
 *v1.2→v1.3: Added OS term fidelity (rule 9), full Constitution read (rule 10), placement check (rule 11), amount formatting (rule 12).*
 *v1.1→v1.2: Added DQ pre-check rule (5-step). Only Step 5 questions reach founder.*
 *v1.0→v1.1: Added Tertiary OS classification, OS Index cross-reference update rule, 3-place minimum for tertiary triggers.*

@@ -4,6 +4,7 @@
 **Generated:** 2026-04-05
 **Primary OS:** Payment & Settlement OS v1.8
 **Secondary OSes:** Compensation OS v1.9, Enforcement & FPV OS v1.6, Asset Custody OS v1.5
+**Tertiary OS:** Exit OS v1.7
 
 ---
 
@@ -85,6 +86,7 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | Secondary | Compensation OS | v1.9 LOCKED |
 | Secondary | Enforcement & FPV OS | v1.6 LOCKED |
 | Secondary | Asset Custody OS | v1.5 LOCKED |
+| Tertiary | Exit OS | v1.7 LOCKED |
 
 ### 2.2 What truth does this OS produce?
 
@@ -102,6 +104,8 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | **Compensation posture** | COMP_STATE_FULL / BONUS_SUSPENDED / FINANCIAL_HOLD / PAYOUT_FROZEN / SETTLED | Compensation OS §3 |
 | **Enforcement posture** | ENF_STATE_CLEAR / RESTRICTED / FPV_FLAGGED / SUSPENDED | Enforcement OS §3 |
 | **Settlement lock badge** | SETTLEMENT_LOCKED status + posture_verification_status (VERIFIED / UNVERIFIED) | Payment OS §4.4, Compensation OS §3 |
+| **Exit settlement triggers** | EXIT_TRIGGER_TRANCHE_1 (S5 entry → wallet SETTLING), EXIT_TRIGGER_TRANCHE_2 (custody confirmed → deposit reconciliation), P36 forced S6 → wallet CLOSED | Exit OS §6.3 |
+| **Exit state** | S0–S6 progression (CSP exit lifecycle). S5 = OFFBOARDING triggers settlement. S6 = EXIT_COMPLETE closes wallet. | Exit OS §4.5 |
 
 ### 2.3 What this OS explicitly does NOT do
 
@@ -125,6 +129,10 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | DEPOSIT_BALANCE_UPDATED | Payment OS | Any deposit ledger entry. Deposit pool balance changes. |
 | ENFORCEMENT_POSTURE_UPDATED | Enforcement OS (via Compensation OS) | Wallet state may change (ACTIVE→HOLD→FROZEN). Withdrawal eligibility changes. |
 | ASSET_LIABILITY_SETTLED | Asset Custody OS | Write-off processed. Deposit forfeited toward liability. Deposit pool decreases. |
+| EXIT_TRIGGER_TRANCHE_1 | Exit OS | S5 entry. Wallet transitions to SETTLING. Tranche 1 (wallet balance post liability auto-adjust) executes. |
+| EXIT_TRIGGER_TRANCHE_2 | Exit OS | Custody confirmation or write-off received. Deposit reconciliation (refund remainder after claims). |
+| EXIT_TRIGGER_OFFBOARD_EXTEND | Exit OS | T_offboard expiry without settlement gate met. Extends by P35, up to P36 absolute cap. |
+| EXIT_COMPLETED (S6) | Exit OS | Terminal. P36 forced or settlement complete. Wallet → CLOSED. Unresolved amounts → POST_EXIT_RECOVERABLE_DUE. |
 
 ---
 
@@ -168,8 +176,8 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | ACTIVE (+ wallet-to-deposit eligible) | **Cross-ledger transfer** (wallet → deposit) | Top up deposit for new device issuance. Wallet must be ACTIVE. |
 | HOLD | No withdrawal action | Blocked by FPV hold. CSP waits for investigation resolution. |
 | FROZEN | No withdrawal action | Blocked by suspension. CSP waits for posture restoration. |
-| SETTLING | No CSP action | System executing exit settlement tranches. |
-| CLOSED | No CSP action | Terminal. Archived. |
+| SETTLING | No CSP action | System executing exit settlement tranches. Triggered by EXIT_TRIGGER_TRANCHE_1 from Exit OS (S5 entry). Tranche 1 (wallet) + Tranche 2 (deposit) execute automatically. |
+| CLOSED | No CSP action | Terminal. Archived. Triggered by EXIT_COMPLETED (S6) from Exit OS — either settlement complete or P36 forced closure. |
 
 ### 3.3 State → Consequence mapping
 
@@ -237,6 +245,9 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | Cross-ledger transfer | Payment OS (internal) | WALLET_BALANCE decreases. Deposit pool increases. No external cash movement. |
 | SETTLEMENT_LOCKED (upstream) | Payment OS → wallet display | RESERVED_FOR_SETTLEMENT updates. AVAILABLE_BALANCE changes. Badge shows "locked". |
 | ENFORCEMENT_POSTURE_UPDATED (upstream) | Enforcement → Compensation → Payment | Wallet state may change. Withdrawal eligibility changes. |
+| EXIT_TRIGGER_TRANCHE_1 (upstream) | Exit OS → Payment OS | Wallet enters SETTLING. Tranche 1 executes. No CSP action possible. |
+| EXIT_TRIGGER_TRANCHE_2 (upstream) | Exit OS → Payment OS | Deposit reconciliation executes. Remainder refunded or POST_EXIT_RECOVERABLE_DUE created. |
+| EXIT_COMPLETED / S6 (upstream) | Exit OS → Payment OS | Wallet enters CLOSED. Terminal. Ledger archived. |
 
 ### 5.2 What module SHOWS vs what it OWNS
 
@@ -253,6 +264,8 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | Settlement schedule | Payment OS | **Shows** (read-only) |
 | Compensation posture | Compensation OS | **Shows** (read-only, as context for wallet state) |
 | Enforcement posture | Enforcement OS | **Shows** (read-only, as reason for HOLD/FROZEN) |
+| Exit state (S0–S6) | Exit OS | **Shows** (read-only, as trigger for SETTLING/CLOSED) |
+| Exit settlement tranches | Exit OS → Payment OS | **Shows** (read-only — tranche status during SETTLING) |
 
 ---
 
@@ -339,6 +352,10 @@ For each CSP question:
 | §4.1 Permission: Owner only withdraw | Constitution §3: "Admin cannot take money OUT" | Verified |
 | §4.1 Permission: Admin can transfer | Constitution §3: "Admin can add money (deposits)" | Verified |
 | §7 Non-scope | Payment OS §2.2 boundary + BDN-SYSTEM-01 | Verified |
+| §2.1 Exit OS tertiary | Exit OS §6.3 downstream triggers to Payment OS | Verified |
+| §2.4 Exit events | EXIT_TRIGGER_TRANCHE_1/2, EXIT_COMPLETED from Exit OS §6.3 | Verified |
+| §3.2 SETTLING trigger | Payment OS §4.2: "Any state → SETTLING: On exit trigger from Exit OS" | Verified |
+| §3.2 CLOSED trigger | Payment OS §4.2: "SETTLING → CLOSED: On final tranche + reconciliation, OR P36 forced closure" | Verified |
 
 **Gaps flagged:** None. All 5 CSP questions trace to OS authority.
 

@@ -135,6 +135,8 @@ Generated: 2026-04-05
 
 **Scope:** Accepts exit triggers (voluntary, B1 system viability, B2 integrity termination). Classifies exit type. Tracks risk posture (R0/R1/R2 orthogonal overlay). Manages 7-state progression with levers across 5 classes. Emits cross-OS triggers to 8 downstream OSes. Manages timers with SPR-governed durations. Drives to terminal S6 within bounded time. Does NOT compute entitlement, move money, determine custody, interpret SLA, or execute routing.
 
+**Downstream triggers (key):** EXIT_TRIGGER_TRANCHE_1/TRANCHE_2 → Payment OS (wallet SETTLING, settlement tranches). EXIT_TRIGGER_SETTLEMENT → Compensation OS (final settlement). EXIT_TRIGGER_ASSET_RECONCILE → Asset Custody OS. EXIT_TRIGGER_ROUTING_REDUCE/FREEZE/REROUTE → D&A OS. EXIT_TRIGGER_UPSIDE_PAUSE → Compensation OS. EXIT_COMPLETED (S6) → Payment OS wallet CLOSED.
+
 **Primitives:** P4 (Risk Centralization — partner cannot override timers), P6 (Pattern-Based Enforcement — R1 requires pattern, R2 requires single proof), P8 (Visibility — CSP sees state/timeline, not risk classification), E1 (No Retroactive), E2 (No Discretionary Deductions — base protected through S5), E3 (No Invisible Starvation), F1 (Income Predictability), F4 (Transparency).
 
 **States (7):** S0 (ACTIVE) → S1 (EXIT_DECLARED) → S2 (NOTICE_PERIOD, skippable for R2/B2) → S3 (ROUTING_RESTRICTED) → S4 (EXECUTION, point of no return) → S5 (OFFBOARDING, forced S6 at P36) → S6 (EXIT_COMPLETE, terminal). Risk overlay: R0 (Cooperative) → R1 (Uncertain, pattern) → R2 (Hostile, single proof). B1 abortable before S4.

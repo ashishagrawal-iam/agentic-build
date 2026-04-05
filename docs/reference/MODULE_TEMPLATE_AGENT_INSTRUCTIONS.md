@@ -24,10 +24,15 @@
 ### Phase 1: Question → OS Mapping
 1. Read `OS_Index.md`
 2. For each CSP question, find which OS **owns** the answer (match against Objective/Scope/States in index)
-3. List **Primary OS** (most questions map here) + **Secondary OSes**
+3. List **Primary OS** (most questions map here) + **Secondary OSes** + **Tertiary OSes** (if any)
+
+**OS role classification:**
+- **Primary:** Owns the core state machine for this module. Most CSP questions map here.
+- **Secondary:** Answers one or more CSP questions directly (e.g., Compensation posture explains wallet freeze).
+- **Tertiary:** Does not answer any CSP question directly, but triggers state changes in the Primary OS (e.g., Exit OS triggers wallet SETTLING/CLOSED). Must appear in §2.4 events, §3.2 trigger chain, and §5.1 upstream consequences.
 
 ### Phase 2: Load OS Docs
-4. Load ONLY the OS docs identified in Phase 1 (from `/docs/os/{domain}/base/`)
+4. Load ONLY the OS docs identified in Phase 1 — Primary, Secondary, and Tertiary (from `/docs/os/{domain}/base/`)
 5. Do NOT read OSes not in the SERVES list for this screen
 
 ### Phase 3: Fill Template (§0–§9)
@@ -73,6 +78,8 @@
 4. If CSP question has no OS authority → flag as gap
 5. Constitution §3 governs permission (Owner vs Admin vs Technician)
 6. §10 is never filled — derived layers come after module lock
+7. If a Tertiary OS triggers state changes in the Primary OS, verify the OS Index lists that downstream trigger. Update OS Index if the cross-reference is missing.
+8. Tertiary OS state triggers must appear in at minimum 3 places: §2.4 events, §3.2 state→action mapping (trigger chain), §5.1 upstream consequences
 
 ## OUTPUT
 
@@ -80,4 +87,5 @@ Filled module template saved to: `/docs/modules/{screen-name}/module-design.md`
 
 ---
 
-*Module Template Agent Instructions v1.0 | April 5, 2026*
+*Module Template Agent Instructions v1.1 | April 5, 2026*
+*v1.0→v1.1: Added Tertiary OS classification, OS Index cross-reference update rule, 3-place minimum for tertiary triggers*

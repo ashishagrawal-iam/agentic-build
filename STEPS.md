@@ -111,3 +111,26 @@ Running record of all actions taken in this project.
 
 **Output:** `docs/modules/wallet/module-design.md`
 **Skill file:** `skills/skill-004-wallet-module.md`
+
+---
+
+## Step 5: Wallet Module — Add Exit OS as Tertiary (2026-04-05)
+
+**What was done:**
+1. Added Exit OS v1.7 as tertiary OS to Wallet module design
+2. Updated module-design.md:
+   - §2.1: Added Exit OS to ownership table (Tertiary)
+   - §2.2: Added exit settlement triggers + exit state as truth types
+   - §2.4: Added 4 Exit OS events (EXIT_TRIGGER_TRANCHE_1/2, EXIT_TRIGGER_OFFBOARD_EXTEND, EXIT_COMPLETED)
+   - §3.2: Added SETTLING/CLOSED trigger chain from Exit OS (EXIT_TRIGGER_TRANCHE_1 → SETTLING, S6 → CLOSED)
+   - §5.1: Added 3 upstream Exit OS events in downstream consequences
+   - §5.2: Added Exit state + tranche status as read-only shown data
+   - Validation trace: Added 4 new Exit OS verification rows
+3. Updated OS Index (Exit OS entry):
+   - Added explicit **Downstream triggers** section listing all 8 key cross-OS triggers including Payment OS wallet SETTLING/CLOSED
+4. Updated skill-004, STEPS.md, agent instructions
+
+**Why tertiary (not secondary):**
+Exit OS doesn't answer any of the 5 CSP questions directly. It is the upstream trigger for 2 wallet states (SETTLING, CLOSED) that Payment OS owns. CSP never interacts with Exit OS through the wallet — they see the wallet state consequence, not the exit trigger.
+
+**Skill file:** `skills/skill-004-wallet-module.md` (updated)

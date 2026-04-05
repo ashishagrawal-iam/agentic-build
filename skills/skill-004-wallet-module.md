@@ -37,3 +37,6 @@ When filling a Wallet/Financial module:
 3. Settlement schedule and withdrawal windows create time-dependent gates — these must be visible
 4. Every deduction must have a line-item trace — "invisible deduction" is the #1 trust killer
 5. No-action states outnumber action states — design for informational cards, not CTAs
+6. **Tertiary OSes exist** — Exit OS doesn't answer CSP questions directly but triggers wallet states (SETTLING/CLOSED). Classify as tertiary, not secondary.
+7. When an OS triggers a state change in the primary OS, it must appear in §2.4 events + §3.2 trigger chain + §5.1 upstream consequences — three places minimum.
+8. **OS Index must reflect cross-OS triggers** — if Exit OS triggers Payment OS wallet CLOSED, the Exit OS index entry should list that downstream explicitly. Update the index when you discover a missing cross-reference.

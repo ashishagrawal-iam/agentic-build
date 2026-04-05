@@ -1,0 +1,168 @@
+WIOM
+SYSTEM TRADE-OFF REGISTER
+CSP Governance Architecture — Cross-OS Design Decisions
+Field
+Value
+Version
+1.0
+Status
+Active — updated with each OS lock or Wave lock
+Authority
+Founder
+Scope
+Design trade-offs that apply across all OSes. OS-specific trade-offs live in each OS §13.
+
+1. Purpose
+Every system design makes trade-offs. If they are not documented, teams will make hidden trade-offs and later argue about what was intended.
+This register documents the global design decisions that constrain all OSes. It is not a strategy document — it is a structural audit trail.
+Rule: If a trade-off is not in this register, it was not made deliberately. If it was not made deliberately, it can be challenged. Registered trade-offs can only be revisited via the flip trigger mechanism.
+2. How to Read This Register
+Column
+Purpose
+ID
+Stable identifier. Format: T[N].
+Trade-off
+The tension being resolved. Named as X vs Y.
+We Choose
+Which side of the tension the system favors.
+We Give Up
+What is sacrificed. Honest, not euphemistic.
+Why Acceptable
+Why the sacrifice is tolerable given system primitives and constraints.
+Guardrail Metric
+The measurement that detects if the trade-off has gone too far.
+Flip Trigger
+The condition that forces structural reconsideration — not tuning, but rethinking the trade-off itself.
+
+3. System Trade-offs
+T1 — Stability vs Responsiveness
+
+
+We Choose
+Stability-weighted, pattern-based evaluation. Multi-day windows. No single-event punishment.
+We Give Up
+Instant correction. Fast consequence response to individual failures.
+Why Acceptable
+Single events create noise and false positives. Patterns reveal structural quality problems. Integrity events (FPV) bypass this via Enforcement OS, so genuine safety failures are still caught immediately.
+Guardrail Metric
+Oscillation rate (% CSPs bouncing between states cycle-over-cycle). False positive rate (% state changes that reverse within 1 window).
+Flip Trigger
+If oscillation rate >20% for 2+ cycles, OR false positive rate >15%, the stability preference is creating instability. Revisit evaluation window design.
+Affects
+Quality OS (P01, P08), Enforcement OS, all OSes using evaluation windows.
+T2 — Visibility vs Gaming Risk
+
+
+We Choose
+Role-appropriate metrics: current value + threshold + trend direction. Dashboard-first. No push unless state change.
+We Give Up
+Full transparency of evaluation internals, consequence timing, and system logic.
+Why Acceptable
+CSPs need enough to self-correct. Publishing consequence timing or evaluation window logic creates edge-riding and threshold-hugging. The abstraction shows truth without showing strategy.
+Guardrail Metric
+Gaming indicator: % CSPs hovering within 1% of threshold for >2 consecutive windows. Unusual pattern of improvement-then-reversion at window boundaries.
+Flip Trigger
+If gaming indicator >15%, the abstraction layer is leaking actionable system internals. Revisit what is published and how.
+Affects
+Quality OS (QUAL_LEVER_METRIC_PUBLISH), Data Access OS, all OSes publishing to dashboard.
+T3 — Pull vs Control
+
+
+We Choose
+Visibility-first self-correction path. Consequence fires only after visibility window expires and CSP has not self-corrected.
+We Give Up
+Immediate management response. The 'control feeling' of instant enforcement.
+Why Acceptable
+Pull produces sustainable behavior change. Reactive control produces compliance-then-reversion. Pull Ratio measures whether this is working. VBC invariant (OSTF) makes this constitutional.
+Guardrail Metric
+Pull Ratio per loop (% cycles resolved via visibility path).
+Flip Trigger
+If Pull Ratio < threshold for 3+ consecutive cycles, visibility or actionability is fundamentally broken. Redesign the dashboard and self-correction path — do not tighten enforcement.
+Affects
+All OSes with downstream consequences. OSTF VBC invariant. Quality OS P15.
+
+T4 — Determinism vs Local Exceptions
+
+
+We Choose
+Deterministic state transitions. No human-in-the-loop for state changes. No discretionary overrides in Autonomous Mode.
+We Give Up
+Case-by-case fairness. The ability to make exceptions for 'special circumstances.'
+Why Acceptable
+Discretion creates politics, inconsistency, and erosion of system trust. Determinism creates predictability. CSPs can understand and predict their own state. Override protocol (OSTF §5.3) exists for genuine edge cases with hard constraints.
+Guardrail Metric
+Override count per quarter. Escalation volume (CSPs contacting support to request exceptions).
+Flip Trigger
+If overrides/quarter >3 for any OS, the OS parameters are wrong — recalibrate. If escalation volume >10% of active CSPs, the rules feel arbitrary — revisit threshold design.
+Affects
+All OSes. OSTF §5 (Automation Framework). INV-QUAL-04.
+T5 — Simplicity vs Completeness
+
+
+We Choose
+Complexity caps: ≤7 primary states, ≤10 levers, ≤4 cross-OS writes (without founder review).
+We Give Up
+Covering every edge case. Modeling every operational nuance.
+Why Acceptable
+Complex systems fail in complex ways. Simple systems fail in simple ways. Edge cases that don't fit the state machine are handled by overlays or flagged as OS scope gaps — not absorbed into state proliferation.
+Guardrail Metric
+Exception count (situations that require manual resolution because no state covers them). If too many, the OS is under-scoped.
+Flip Trigger
+If exception count >5% of evaluations for 3+ cycles, the state machine is missing a genuine operational reality. Add a state or overlay — with founder review.
+Affects
+All OSes. OSTF §7.5 (Complexity Budget).
+T6 — Separation of Concerns vs Speed
+
+
+We Choose
+Quality produces truth. Enforcement acts. Compensation adjusts. Allocation routes. Each OS owns one domain.
+We Give Up
+A single OS that detects quality problems and immediately enforces. Speed of integrated response.
+Why Acceptable
+Separation prevents God-OS fragility. It enables independent calibration, independent evolution, and clear accountability. Cross-OS interface contracts (OSTF §7-8) ensure coordination without coupling.
+Guardrail Metric
+Interface drift (are OSes consuming stale signals?). Circularity violations (are feedback loops creating oscillation?).
+Flip Trigger
+If interface drift causes >2 misaligned decisions per cycle, OR if a circularity violation creates a cascade, the separation has created a coordination failure. Review the interface contract, not the separation principle.
+Affects
+All OSes. Quality OS high-centrality node risk. OSTF §7.4 (Anti-Circularity).
+T7 — Uniformity vs Domain-Specific Tuning
+
+
+We Choose
+Domain-specific parameters within Quality OS (separate thresholds for Service Stability, Service Resolution, Installation Quality). Some cross-OS parameters differ.
+We Give Up
+A single simple global rule ('one threshold for everything').
+Why Acceptable
+Uptime and resolution time are fundamentally different signals. A single threshold would either be too generous for one domain or too punitive for another. Domain-specific tuning enables calibration to operational reality.
+Guardrail Metric
+CSP comprehension test: can a CSP predict their own SLA state without calling support? If not, the parameter landscape is too complex.
+Flip Trigger
+If >30% of CSPs cannot explain their own state, simplify. Merge domains or unify thresholds.
+Affects
+Quality OS (P02-P09). Any OS with domain-specific parameters.
+
+4. Governance
+This register is updated when:
+Event
+Action
+New OS locked
+Review whether new OS-level trade-offs have system-wide implications. If yes, add to this register.
+Wave locked
+Run full trade-off audit: are guardrail metrics being tracked? Have any flip triggers fired?
+Flip trigger fires
+Founder-led review of the specific trade-off. Outcome: reaffirm, modify, or reverse. Decision logged here with date and rationale.
+Parameter recalibration
+Check whether the parameter change shifts a system trade-off. If yes, update guardrail thresholds.
+Register Rule: This document records decisions, not aspirations. If a trade-off has no guardrail metric being actively tracked, it is not governed — it is a hope.
+5. What This Register Is Not
+This Is NOT
+Why
+A strategy document
+Strategy is in PCA and Primitives. This records structural consequences of those strategies.
+A parameter table
+Parameters live in each OS. This documents the philosophy that constrains parameter choices.
+An invariant list
+Invariants are per-OS (OSTF §9). Trade-offs span OSes and represent accepted sacrifices.
+Negotiable by teams
+Trade-offs are Founder decisions. Teams implement within them. Teams may propose flip trigger reviews.

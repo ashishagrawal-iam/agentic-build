@@ -1,0 +1,691 @@
+WIOM
+Partner Communication Architecture
+Addendum 3: OS Document Template Format
+(OSTF v1.0)
+Status: Authoritative  |  Scope: All OS documents across all clusters
+Owned By: Founder  |  Effective: [Insert Date]
+
+1. Why This Addendum Exists
+Wiom has 20 Operating Systems across 4 clusters. Each OS must be documented to a consistent standard so that: state machines are interoperable, cross-OS interfaces are declared not implied, Message Blocks can attach to state IDs, enforcement is deterministic not discretionary, and the system functions without founder intervention.
+Without a mandatory template, each OS will be structured differently. Integration breaks at the seams — not inside any single OS, but between them.
+OSTF defines the structural specification every OS document must follow. It is not a content guide. It is an architectural contract.
+OSTF is to OS documents what MBTF (Addendum 1) is to Message Blocks: the framework the team uses to build, not the thing they build.
+
+2. Architectural Position
+Layer
+Document
+Function
+Constitution
+PCA v1.0
+Communication principles, vocabulary, tests, governance
+Block Specification
+Addendum 1: MBTF v1.0
+What every Message Block must contain
+Deployment Governance
+Addendum 2: MDG v1.0
+How deployment happens during structural change
+OS Document Specification
+Addendum 3: OSTF v1.0 (this)
+What every OS document must contain
+OSTF governs the structure of OS documents. It does not govern the content of any specific OS. Each OS defines its own states, transitions, levers, and thresholds within this framework.
+OSTF may not contradict PCA. OS documents may not contradict their governing primitives. If conflict exists, primitives prevail.
+
+3. Mandatory Sections
+Every OS document must contain exactly 13 sections in this order. No section may be omitted. If a section is not applicable, it must state 'N/A — [reason]' explicitly.
+#
+Section
+Purpose
+Required?
+1
+Objective
+Single sentence: what systemic failure this OS prevents.
+Always
+2
+Primitive Mapping
+Which primitives this OS implements. No reinterpretation.
+Always
+3
+State Definitions
+All states with unique IDs. No ambiguous labels. No emotional names.
+Always
+4
+Risk / Overlay Dimensions
+Orthogonal dimensions that modify behavior without changing state structure.
+If applicable
+5
+System Lever Inventory
+Finite set of authorized actions. What the system can do.
+Always
+6
+State Transition Logic
+Triggers, conditions, evaluation windows, paths. Deterministic.
+Always
+7
+Consequence Mapping
+What this OS writes to other OSes when states change.
+Always
+8
+Cross-OS Interfaces
+Reads-from / writes-to declarations. Structured contract format.
+Always
+9
+Invariants
+Consolidated list: what this OS must never violate.
+Always
+10
+Message Block Hooks
+State IDs requiring PCA Message Blocks. PCA §9 guardrails that apply.
+Always
+11
+Partner-Facing Policy Surface
+What is published externally. Derived from OS, never authoritative.
+If CSP-facing
+12
+Non-Goals
+What this OS does not control. Prevents domain creep.
+Always
+13
+Trade-offs Accepted
+Explicit trade-offs this OS makes. What is chosen, what is given up, why, and the guardrail metric.
+Always
+Section Rule: If a section exists, its content is authoritative. If a section says N/A, that is also authoritative — it means the OS explicitly has no content for that domain.
+
+4. Section Specifications
+4.1 Section 1: Objective
+One sentence. States the systemic failure this OS prevents. Not a mission statement. Not an aspiration. A failure mode.
+Good
+Bad
+Measure execution quality objectively and surface sustained patterns into enforcement without event-level punishment.
+Help partners improve their service quality.
+Ensure customer continuity under voluntary and involuntary exit conditions.
+Manage the exit process for partners.
+Objective Test: Does it name the failure it prevents? If it sounds like a job description, rewrite.
+4.2 Section 2: Primitive Mapping
+List each primitive this OS implements. For each primitive, state the specific aspect this OS is responsible for. No primitive reinterpretation — the primitive definition in the Governance Canon is authoritative.
+Format
+Example
+P[N]: [Primitive Name]This OS implements: [specific aspect]
+P6: Enforcement & GovernanceThis OS implements: pattern-based weekly enforcement and FPV containment.
+Primitive Rule: If an OS cannot trace its existence to at least one primitive, it should not exist.
+4.3 Section 3: State Definitions
+Every OS must define its complete state set. Each state must have:
+Requirement
+Specification
+Unique State ID
+Format: [OS_PREFIX]_STATE_[NAME]. Example: SLA_STATE_COMPLIANT, EXIT_STATE_S3_ROUTING_RESTRICTED
+Human-readable label
+Short, factual. No emotional or moral language. Not 'Failing' — use 'Non-Compliant'.
+Definition
+One sentence: what this state means structurally.
+Entry condition
+What triggers entry into this state. Reference to transition logic (Section 6).
+Structural properties
+What is true while in this state. Routing, eligibility, visibility, access.
+State ID Rule: If a state does not have a unique ID, it cannot be referenced by other OSes, cannot trigger Message Blocks, and does not exist in the system.
+State Discipline Rule
+To prevent state inflation and dimensional encoding:
+Constraint
+Rule
+Maximum primary states
+No OS may define more than 7 primary states without founder review. If more are required, the OS is likely encoding two dimensions into one.
+Single-dimension states
+No state may encode more than one structural dimension. If a state implies both a quality level AND an enforcement status, split into primary state + overlay.
+Overlay discipline
+Orthogonal behavior must use overlays (Section 4), not embedded state sub-logic.
+Naming discipline
+No emotional, hierarchical, or moral state names. Not 'Failing', 'Probation', 'Excellent'. Use structural labels: 'Non-Compliant', 'Restricted', 'Compliant'.
+4.4 Section 4: Risk / Overlay Dimensions
+Some OSes have orthogonal dimensions that modify behavior without changing the state structure. These overlays sit alongside states — they do not replace them.
+Example: Exit OS has risk states (R0/R1/R2) orthogonal to exit states (S0-S6). Risk modifies lever availability and notice eligibility but does not change the state machine.
+Requirement
+Specification
+Overlay ID
+Format: [OS_PREFIX]_OVERLAY_[NAME]. Example: EXIT_OVERLAY_R2_HOSTILE
+Independence declaration
+State explicitly: this overlay does not alter the state machine. It modifies [what].
+Transition logic
+How overlay escalates/de-escalates. Same rigor as state transitions.
+If an OS has no overlay dimensions, this section states: 'N/A — this OS has no orthogonal behavioral dimensions. All behavior is governed by primary states.'
+4.5 Section 5: System Lever Inventory
+The finite set of actions this OS is authorized to take. If an action is not listed, the OS cannot perform it.
+Requirement
+Specification
+Lever ID
+Format: [OS_PREFIX]_LEVER_[NAME]. Example: ENFORCE_LEVER_ROUTING_TAPER
+Description
+What the lever does. Factual.
+Trigger source
+Which state or transition activates this lever.
+Scope
+What the lever affects (partner / zone / system).
+Reversibility
+Is the action reversible? Under what conditions?
+Lever Rule: Levers are the only authorized actions. If ops needs to do something not in the lever set, the OS is incomplete — fix the OS, don't improvise.
+Lever Cap: No OS may define more than 10 levers without founder review. If more are required, the OS is likely mis-scoped and should be split. Exception: OSes with 5+ lever classes (e.g., Exit OS) may exceed 10 with documented justification.
+
+4.6 Section 6: State Transition Logic
+For every transition between states:
+Requirement
+Specification
+From State
+State ID of origin
+To State
+State ID of destination
+Trigger
+What causes the transition. Must be system-verifiable.
+Condition
+All conditions that must be true. Numeric where possible.
+Evaluation Window
+Time period over which trigger is assessed.
+Human Role
+Verification only, or none. Never decision.
+Irreversibility
+Can this transition be reversed? If yes, under what conditions?
+Automation Constraint:
+Every transition must be system-triggered. Humans may verify inputs (e.g., confirm evidence exists). Humans may never decide outcomes (e.g., choose whether to enforce).
+Transition Test: If the founder is unavailable for 30 days, does every transition still fire correctly? If no, the transition has hidden discretion.
+4.7 Section 7: Consequence Mapping
+When a state changes in this OS, what happens in other OSes? This section declares outbound effects.
+Format
+Example
+State Change: [FROM] → [TO]Writes to: [TARGET_OS]Trigger ID: [ID]Effect: [description]
+State Change: SLA_STATE_COMPLIANT → SLA_STATE_NON_COMPLIANTWrites to: Demand & Allocation OSTrigger ID: SLA_TRIGGER_TAPEREffect: Routing exposure moves to TAPERED
+Consequence Rule: If a state change has no cross-OS effect, declare it explicitly: 'No outbound consequences.' Silence is not the same as none.
+4.8 Section 8: Cross-OS Interfaces
+Every OS must declare what it reads from other OSes and what it writes to them. This is the interface contract. Format is structured, not prose.
+Reads-From Contract
+Source OS
+State/Event ID
+What This OS Uses It For
+[Example: Quality OS]
+[Example: SLA_STATE_NON_COMPLIANT]
+[Example: Triggers enforcement pattern evaluation]
+Writes-To Contract
+Target OS
+Trigger ID
+What This OS Sends
+[Example: Demand & Allocation OS]
+[Example: ENFORCE_TRIGGER_ROUTING_FREEZE]
+[Example: Routing must freeze for this partner]
+Interface Rule: If an OS reads from another OS without declaring it here, the dependency is invisible. Invisible dependencies break during change. Every read, every write — declared.
+
+4.9 Section 9: Invariants
+A consolidated list of what this OS must never violate. These are non-negotiable constraints — not design preferences.
+Format
+Example
+INV-[OS_PREFIX]-[N]: [Statement]
+INV-COMP-01: No percentage-based payout. All payouts are flat-rate per rate card.INV-COMP-02: No customer payment value linkage. CSP payout is independent of what the customer paid.INV-COMP-03: No retroactive rate changes.
+Invariant Test: If this constraint were violated, would the system's pull logic break? If yes, it is an invariant. If it's a preference that could change, it is not.
+Invariant Validation Gate
+Every invariant must reference at least one structural anchor:
+Anchor Type
+Example
+Primitive
+INV-COMP-01 references P4 (Risk Allocation): No percentage-based payout.
+CSP constraint
+INV-QUAL-02 references F6 (Enforcement): No event-level punishment.
+Governance Canon clause
+INV-ALLOC-01 references Governance Canon §3.2: No discretionary routing.
+Invariant Anchor Rule: If an invariant cannot reference a primitive, CSP constraint, or governance canon clause, it is not an invariant. Remove it.
+System-Wide Invariant: Visibility Before Consequence (VBC)
+Every OS must design for self-correction as the primary path, not consequence as the default. This is the mechanism that makes Wiom a pull system rather than a reactive enforcement machine.
+VBC Rule
+Specification
+Visibility before consequence
+For any non-integrity state change, the system must provide a role-appropriate visibility window before downstream consequences activate. The CSP sees the truth and has agency to self-correct before the system acts.
+What visibility means
+The actor can see: trend + distance-to-threshold + available self-correction actions. Primarily via dashboard, not push. Not raw system internals that enable gaming.
+Role-appropriate limits (P8)
+Visibility must show enough to self-correct, not enough to game. Publish metric distance-to-threshold and trend. Do not publish routing algorithms, allocation weights, or payout formulas.
+Exception: Integrity events
+FPV and integrity breaches may bypass VBC. Immediate action is permitted. This exception applies only to Enforcement §B2-level events.
+Anti-negotiation constraint
+Visibility must never create appeals, bargaining, exception requests, or 'please don't penalize me' dynamics. Visibility is paired with deterministic thresholds, deterministic windows, and deterministic actions. Truth is visible. Outcomes are non-negotiable.
+Every OS that triggers consequences on another OS must define in its documentation:
+Requirement
+What It Declares
+Visibility surface
+What the CSP sees before consequence activates. Dashboard metric, trend, threshold distance.
+Self-correction actions
+What the CSP can do to prevent state degradation. Enablement, operational change, support access.
+Delay window
+Time between state change visibility and downstream consequence activation. Symbolic in Wave 1 if numeric value depends on Allocation OS.
+VBC Test: If a CSP is surprised by a consequence, VBC has failed. The CSP should always have seen the truth and had agency before the system acted. Exception: integrity events.
+System-Wide Optimization Objective
+Parameters across all OSes must be calibrated toward a stable operating regime, not toward minimizing consequences. The system is healthy when:
+Indicator
+Healthy State
+Pull Ratio
+High — most loops resolve via visibility path (self-correction).
+Oscillation Rate
+Low — CSPs are not bouncing between states cycle-over-cycle.
+False Positive Rate
+Low — state changes reflect real degradation, not telemetry noise.
+True Degradation Detection
+Reliable — genuine quality failures are caught within 1–2 evaluation windows.
+CSP Surprise Rate
+Zero (non-integrity) — no CSP is surprised by a consequence.
+Enforcement Frequency
+Rare — enforcement is the exception, not the operating norm.
+Optimization Rule: If parameterization achieves 'fewest consequences,' the system may be toothless. If it achieves 'most consequences,' the system is reactive. The target is: self-correction is the dominant path and enforcement is structurally rare.
+4.10 Section 10: Message Block Hooks
+Every state that generates CSP-facing communication must be listed here with its State ID. This is the interface between the OS and PCA.
+State ID
+Communication Required?
+PCA §9 Guardrails
+[Example: SLA_STATE_AT_RISK]
+Yes — push + dashboard
+[Example: Quality OS guardrails: May publish domain state. May NOT compare CSPs or rank.]
+For each listed state, a Message Block must exist per MBTF (Addendum 1) before the OS can communicate that state to CSPs.
+Hook Rule: If a state has no Message Block and the OS needs to communicate it, the communication is blocked until the block is created and approved by MGO.
+4.11 Section 11: Partner-Facing Policy Surface
+If this OS has CSP-facing surface area, this section defines what is published externally. Partner-facing policies are derived artifacts — they describe outcomes without exposing thresholds, timers, or internal logic.
+Requirement
+Specification
+Content
+What outcomes partners can expect. Factual. Non-negotiable.
+Exclusions
+What is explicitly not disclosed: thresholds, internal signals, lever mechanics.
+PCA compliance
+All partner-facing text must pass PCA §8 anti-contamination tests.
+If an OS has no CSP-facing surface, this section states: 'N/A — this OS does not generate partner-visible communication.'
+4.12 Section 12: Non-Goals
+What this OS explicitly does not control. This prevents domain creep — the tendency for OSes to absorb adjacent responsibilities over time.
+Format
+Example
+This OS does not:• [specific exclusion]• [specific exclusion]
+This OS does not:• Define routing allocation math (Demand & Allocation OS)• Define payout amounts (Compensation OS)• Define communication copy (PCA + Message Blocks)
+Non-Goal Test: If another OS already owns this domain, it is a non-goal. If no OS owns it, it may be a gap — flag it, don't absorb it.
+4.13 Section 13: Trade-offs Accepted
+Every OS makes trade-offs. If they are not documented, they will be made invisibly and argued about later. This section forces explicitness.
+Each OS must list 3–7 explicit trade-offs in this format:
+Column
+What It Declares
+Trade-off
+The tension being resolved (e.g., 'Stability vs Responsiveness').
+We Choose
+Which side of the tension this OS favors.
+We Give Up
+What is sacrificed. Must be honest, not euphemistic.
+Why Acceptable
+Why the sacrifice is tolerable given the system design.
+Guardrail Metric
+The measurement that would indicate the trade-off has gone too far.
+Flip Trigger
+The condition under which this trade-off should be revisited entirely — not just tuned, but reconsidered.
+Trade-off Rule: If a trade-off has no guardrail metric, the team cannot detect when it has gone wrong. If it has no flip trigger, the team will tune endlessly instead of recognizing structural failure.
+Scope: Trade-offs here are OS-specific. System-wide trade-offs are documented in the System Trade-off Register (separate governance artifact).
+
+5. Automation Framework
+Every OS must be designed to function without founder intervention. However, first-time parameter calibration requires a transitional period. This section defines the two modes and the rules governing each.
+5.1 Calibration Mode
+Applies during the first deployment of an OS when thresholds and parameters are being set for the first time.
+Dimension
+Rule
+What it means
+System computes and recommends. Founder approves the threshold, not the individual outcome.
+Duration
+Default: first 2 evaluation cycles after OS goes live. Hard expiry. No extensions unless high-centrality exception applies (see below).
+Scope
+Applies to parameter tuning only: threshold values, evaluation windows, pattern counts. Does NOT apply to state machine structure or transition logic.
+Approval target
+The question is 'Is the threshold correct for the population?' — never 'Should this specific partner be enforced?'
+Logging
+Every calibration decision logged: parameter, old value, new value, rationale, date.
+Transition
+Auto-transitions to Autonomous Mode when calibration period expires. No renewal.
+Calibration Rule: Calibration mode is not a discretion window. It is a parameter-tuning window. The state machine runs. Only the numbers feeding it are adjustable.
+High-Centrality Exception: Founder may set an OS-specific calibration length exceeding the 2-cycle default for OSes whose misfire radius affects 4+ downstream OSes. The extended duration must be declared in the OS document (Section 7) with justification. Quality OS is the pre-approved archetype: 6 evaluation cycles minimum (3x default) due to 6 downstream write dependencies.
+5.2 Autonomous Mode
+Applies after calibration mode expires. This is the permanent operating state.
+Dimension
+Rule
+What it means
+System executes. No human in the loop for state transitions.
+Human role
+Verification of inputs only (e.g., confirm evidence exists for FPV). Never decision on outcomes.
+Founder role
+Override protocol only (Section 5.3). No routine involvement.
+Every OS document must include the following statement:
+This OS must function without founder intervention in Autonomous Mode. If the OS cannot operate without the founder for 30 days, it is not complete.
+5.3 Override Protocol
+Even in Autonomous Mode, rare edge cases may require intervention. Overrides are permitted but structurally constrained.
+Constraint
+Rule
+1. Explicit declaration
+Every override must be formally declared as an override. No informal adjustments.
+2. Structured log
+Override ID, date, scope, parameter affected, rationale, approver. Not a Slack message.
+3. Auto-expiry
+Every override has a hard expiry date. Default: end of current evaluation cycle. No permanent overrides.
+4. State machine integrity
+Override may not alter the state machine structure. It may only adjust a parameter value temporarily.
+5. Quarterly audit
+All overrides audited quarterly. Patterns of override indicate the OS parameters are wrong.
+6. Override count metric
+If overrides per quarter exceed 3 for any single OS, the OS parameters must be recalibrated. Fix the OS, do not normalize overrides.
+Override Invariant: If overrides become routine, the system has failed. Overrides are a diagnostic signal, not an operating mode.
+
+6. Wave 1 Build Constraints
+Wave 1 OSes (Quality OS, Enforcement & FPV OS, Partner Governance OS) must observe the following constraints during build. These constraints expire when Wave 2 (Demand & Allocation OS) is locked.
+6.1 Symbolic Routing Constraint
+Wave 1 OSes may reference routing only as a symbolic enum:
+Allowed (Symbolic)
+Forbidden (Numeric)
+ROUTING_STATE = FULL
+Routing reduces by 30%
+ROUTING_STATE = TAPERED
+Allocation weight drops to 0.5
+ROUTING_STATE = FROZEN
+New connections capped at 10/week
+ROUTING_STATE = EXPANDED
+Growth rate of 15% per month
+Wave 1 says 'what state triggers what routing label.' Wave 2 (Demand & Allocation OS) says 'what the label means mathematically.'
+Routing Lock: No Wave 1 OS may encode allocation percentages, weights, fairness math, or growth promises. All routing math belongs to Demand & Allocation OS.
+6.2 Parallel Drafting Rule
+Quality OS and Enforcement & FPV OS are mutually dependent: Quality defines state truth, Enforcement consumes state truth. These two OSes must be drafted in parallel and locked together.
+Do not wait to 'finish' Quality before beginning Enforcement. Draft simultaneously, resolve interface dependencies during drafting, and lock both at the same point.
+Parallel Rule: Quality OS and Enforcement OS share a single lock date. Neither is authoritative until both are locked.
+
+7. Cross-OS Interface Contract Format
+Every OS must declare its interfaces using this structured format. Not prose. Not descriptions. Actual ID references that can be verified programmatically.
+7.1 Reads-From Contract
+--- READS-FROM ---
+SOURCE OS:         [OS Name]
+STATE/EVENT ID:    [Exact ID from source OS Section 3 or 6]
+USED FOR:          [What this OS does with it]
+DEPENDENCY TYPE:   [Trigger | Input | Condition]
+
+SOURCE OS:         [Next dependency...]
+STATE/EVENT ID:    [...]
+USED FOR:          [...]
+DEPENDENCY TYPE:   [...]
+7.2 Writes-To Contract
+--- WRITES-TO ---
+TARGET OS:         [OS Name]
+TRIGGER ID:        [ID this OS sends]
+TRIGGERED BY:      [State change in this OS that causes the write]
+EFFECT:            [What the target OS should do]
+
+TARGET OS:         [Next outbound...]
+TRIGGER ID:        [...]
+TRIGGERED BY:      [...]
+EFFECT:            [...]
+7.3 No-Dependency Declaration
+If an OS has no reads or no writes, it must declare:
+READS-FROM: None. This OS does not consume state from other OSes.
+WRITES-TO: None. This OS does not trigger actions in other OSes.
+Interface Invariant: Undeclared dependencies are invisible dependencies. Invisible dependencies break during change. Declare everything.
+7.4 Anti-Circularity Constraint
+If OS_A writes to OS_B and OS_B writes back to OS_A, the system is at risk of feedback loops, oscillation, and cascade failures.
+Rule
+Specification
+Circular detection
+If two OSes have mutual writes-to declarations, they are in a circular dependency.
+Evaluation window separation
+Circular dependencies are permitted only if the triggering logic includes an explicit evaluation window separation. OS_B's response to OS_A's trigger must not execute within the same evaluation cycle that produced OS_A's trigger.
+Non-recursive boundary
+Alternatively, OS_B's write-back may be declared as non-recursive: it triggers a state change in OS_A but OS_A may not re-trigger OS_B within the same cycle.
+Real-time circular triggers
+Forbidden. No two OSes may trigger each other in real-time without a time boundary.
+Example risk: Quality → Enforcement → Routing → Quality. Without window separation, one SLA reading could cascade into taper-enforce-retaper in a single cycle.
+Circularity Rule: If OS_A and OS_B write to each other, the interface contract must declare the cycle-breaking mechanism. If no mechanism is declared, the dependency is forbidden.
+7.5 Complexity Budget
+Caps on states and levers prevent internal bloat. This section prevents external bloat — an OS that writes to too many other OSes becomes an orchestration spider web that no one can reason about.
+Cross-OS Write Cap: No OS may write to more than 4 other OSes without founder review. If more are required, the OS is likely doing too much and should be examined for scope creep.
+7.6 Feedback Loop Register
+Local interface contracts (Sections 7 and 8) declare per-OS dependencies. But they do not guarantee that the system-level feedback loops required for pull behavior actually exist and are safe. The Feedback Loop Register is a global artifact that tracks canonical loops.
+The register is updated whenever an OS is locked. It is not a full dependency graph — it tracks the few critical loops the pull system requires. A pull system is one where the visibility path is the primary path and the consequence path is the fallback.
+Loop Register Entry Format
+Each loop has two paths. The visibility path must be designed as the primary resolution mechanism.
+Field
+Definition
+LOOP ID
+Format: LOOP-[DOMAIN]-[SEQ]. Example: LOOP-QUALITY-01
+Purpose
+Single systemic failure this loop prevents.
+Primary Actor
+Who self-corrects: CSP / system / user.
+Cycle Time
+Evaluation window or time boundary between iterations. Symbolic allowed in Wave 1.
+Visibility Path (Pull — Primary)
+Field
+Definition
+Signal Published By
+[OS] + [Signal/State ID]
+Visibility Surface
+What CSP sees: dashboard metric + trend + distance-to-threshold. Role-appropriate (P8).
+What Is Visible
+Explicit list of what is shown.
+What Is NOT Visible
+Explicit list of what is hidden (routing math, rank, comparative data, raw internals).
+Self-Correction Actions
+What the CSP can do: enablement access, operational change, support contact.
+Success Condition
+State remains stable. No downstream consequences trigger. Loop resolved via self-correction.
+Consequence Path (Reactive — Fallback)
+Field
+Definition
+Degradation Condition
+When visibility failed or CSP did not self-correct. State crosses threshold after window.
+Decision OS
+[OS] + [rule that evaluates the degraded state]
+Action OS
+[OS] + [lever that executes consequence]
+Recovery Condition
+How the loop returns to stable. Recovery path + window.
+Pull Ratio (Canonical Definition — Structural Health Metric)
+This is the single canonical definition of Pull Ratio. All OSes must reference this definition, not restate it.
+Metric
+Definition
+Pull Ratio
+% of evaluation cycles where the loop resolved via Visibility Path (CSP self-corrected, no downstream consequences fired).
+Measurement obligation
+Structural. Non-negotiable. Every live loop must track Pull Ratio per evaluation cycle.
+Review threshold
+OS-specific calibration parameter. Each OS sets the threshold at which low Pull Ratio triggers a visibility design review. This threshold is tunable; the obligation to measure is not.
+Reporting
+Per loop, per evaluation cycle. Aggregated monthly to Founder alongside SCL compliance summary.
+Response to low Pull Ratio
+Fix visibility surface and self-correction actionability. Do not tighten enforcement. If Pull Ratio is low, the system is failing the actor, not the other way around.
+Pull Ratio Rule: If consequence path fires routinely, the system is reactive — not pull. The fix is better visibility and actionability, not harder enforcement.
+Loop Completeness Gate
+Before any Wave is declared locked, a Loop Completeness Review must verify that for each required canonical loop:
+Check
+Verified?
+Signal exists — truth-producing OS emits an unambiguous state
+[Y/N]
+Visibility exists — CSP sees trend + threshold distance before consequence
+[Y/N]
+Self-correction exists — CSP has an actionable path to prevent degradation
+[Y/N]
+Decision exists — consuming OS acts deterministically on signal
+[Y/N]
+Action exists — consequence OS executes without discretion
+[Y/N]
+Recovery exists — states can return to stable (no permanent trap unless integrity)
+[Y/N]
+Time boundary exists — no same-cycle circular triggers
+[Y/N]
+No stacking violation — one failure doesn't trigger multiple levers unless FPV
+[Y/N]
+Visibility-before-consequence window defined
+[Y/N]
+Loop Gate Rule: If any canonical loop fails completeness review, the Wave cannot be locked. Fix the loop, then lock.
+Every OS lock requires updating the Feedback Loop Register with any loop it participates in.
+
+8. Naming Conventions
+All IDs across all OSes must follow these conventions to ensure interoperability.
+Element
+Format
+Example
+State ID
+[OS_PREFIX]_STATE_[NAME]
+SLA_STATE_COMPLIANTEXIT_STATE_S3_ROUTING_RESTRICTED
+Overlay ID
+[OS_PREFIX]_OVERLAY_[NAME]
+EXIT_OVERLAY_R2_HOSTILE
+Lever ID
+[OS_PREFIX]_LEVER_[NAME]
+ENFORCE_LEVER_ROUTING_TAPERCOMP_LEVER_BONUS_PAUSE
+Trigger ID
+[OS_PREFIX]_TRIGGER_[NAME]
+SLA_TRIGGER_TAPERENFORCE_TRIGGER_FPV
+Invariant ID
+INV-[OS_PREFIX]-[N]
+INV-COMP-01INV-QUAL-03
+Override ID
+OVR-[OS_PREFIX]-[YYYY]-[SEQ]
+OVR-QUAL-2025-001
+8.1 OS Prefix Registry
+OS
+Prefix
+Supply Formation & Readiness
+SUPPLY
+System Capacity & Adequacy
+CAPACITY
+Partner Selection
+SELECT
+Partner Onboarding
+ONBOARD
+Demand & Allocation
+ALLOC
+Customer Lifecycle
+CUSTLIFE
+Support & Ticketing
+SUPPORT
+Pricing & Change
+PRICING
+Payments & Settlement
+PAYMENTS
+Compensation
+COMP
+Risk Management
+RISK
+Quality
+QUAL
+Enforcement & FPV
+ENFORCE
+Partner Progression
+PROGRESS
+Capability Development
+CAPDEV
+Data Access & Dashboard
+DATA
+Voice & Change Log
+VOICE
+Exit
+EXIT
+Asset Recovery
+ASSET
+Capacity & Coverage
+COVERAGE
+Partner Governance
+GOVN
+
+9. Reference Skeleton
+This is the abstract structure of a complete OS document. It is not content. It is the framework.
+--- SECTION 1: OBJECTIVE ---
+[Single sentence: what systemic failure this OS prevents.]
+--- SECTION 2: PRIMITIVE MAPPING ---
+P[N]: [Name] — This OS implements: [specific aspect]
+P[N]: [Name] — This OS implements: [specific aspect]
+--- SECTION 3: STATE DEFINITIONS ---
+[OS_PREFIX]_STATE_[NAME]
+  Label:       [Human-readable]
+  Definition:  [One sentence]
+  Entry:       [Trigger reference]
+  Properties:  [What is true in this state]
+
+[OS_PREFIX]_STATE_[NAME]
+  ...
+--- SECTION 4: RISK / OVERLAY DIMENSIONS ---
+[OS_PREFIX]_OVERLAY_[NAME]
+  Independence: Does not alter state machine. Modifies [what].
+  Transitions:  [Escalation/de-escalation logic]
+
+Or: N/A — no orthogonal dimensions.
+--- SECTION 5: SYSTEM LEVER INVENTORY ---
+[OS_PREFIX]_LEVER_[NAME]
+  Description:   [What it does]
+  Trigger:       [State/transition that activates]
+  Scope:         [Partner / Zone / System]
+  Reversibility: [Yes (condition) / No]
+--- SECTION 6: STATE TRANSITION LOGIC ---
+Transition: [FROM_STATE] → [TO_STATE]
+  Trigger:     [System-verifiable event]
+  Condition:   [All conditions, numeric where possible]
+  Window:      [Evaluation period]
+  Human Role:  [Verification only / None]
+  Reversible:  [Yes (condition) / No]
+--- SECTION 7: CONSEQUENCE MAPPING ---
+State Change: [FROM] → [TO]
+  Writes to:   [Target OS]
+  Trigger ID:  [OS_PREFIX]_TRIGGER_[NAME]
+  Effect:      [What target OS should do]
+
+Or: No outbound consequences.
+--- SECTION 8: CROSS-OS INTERFACES ---
+READS-FROM:
+  Source: [OS] | ID: [State/Event ID] | Used for: [what] | Type: [Trigger|Input|Condition]
+
+WRITES-TO:
+  Target: [OS] | Trigger: [ID] | Triggered by: [state change] | Effect: [what]
+--- SECTION 9: INVARIANTS ---
+INV-[OS_PREFIX]-01: [Statement]
+INV-[OS_PREFIX]-02: [Statement]
+--- SECTION 10: MESSAGE BLOCK HOOKS ---
+State ID: [ID] | Comm Required: [Yes/No] | PCA Guardrails: [Reference]
+--- SECTION 11: PARTNER-FACING POLICY SURFACE ---
+Published: [What partners see]
+Excluded:  [What is not disclosed]
+PCA:       [Anti-contamination compliance]
+
+Or: N/A — no partner-visible communication.
+--- SECTION 12: NON-GOALS ---
+This OS does not:
+  • [Specific exclusion] ([Which OS owns it])
+  • [Specific exclusion] ([Which OS owns it])
+
+10. OS Document Governance
+10.1 Approval Authority
+Action
+Authority
+New OS document creation
+Founder
+OS state machine changes
+Founder
+Threshold adjustments (Calibration Mode)
+Founder
+Threshold adjustments (Autonomous Mode)
+Override protocol (§5.3)
+Cross-OS interface changes
+Both OS owners must agree. Founder arbitrates conflicts.
+Message Block Hook additions
+Comms Head (per MDG)
+Non-goal boundary disputes
+Founder
+10.2 Versioning
+OS documents follow the same versioning discipline as PCA: version increment, effective date, no silent edits, no local overrides. When an OS version changes, all dependent OSes must review their interface contracts.
+Loop Register Update Requirement: Every OS lock (new OS or version change) requires updating the Feedback Loop Register with any loop it participates in. An OS cannot be locked without its loop register entries being current.
+Trade-off Rollup Requirement: At OS lock, review Section 13 trade-offs for system-wide implications. If any OS-level trade-off affects behavior across multiple OSes or constrains system-level design, add or update the System Trade-off Register.
+
+11. Canonical Lock
+OSTF v1.0 defines the structural specification every OS document must follow.
+An OS without 13 sections is incomplete.
+An OS without declared interfaces has invisible dependencies.
+An OS without state IDs cannot connect to PCA.
+An OS that requires the founder to function is not complete.
+If the OS cannot run for 30 days without human intervention, fix the OS.
+11.1 Determinism Certification
+Every OS document must end with the following signed certification:
+DETERMINISM CERTIFICATION
+This OS has no discretionary transitions and no manual decision
+gates in Autonomous Mode. All state changes are system-triggered.
+Humans verify inputs only. Humans do not decide outcomes.
+
+Signed: [OS Owner]
+Date:   [Lock date]
+Mode:   [Calibration / Autonomous]
+Certification Rule: An OS without a signed determinism certification is a draft. It cannot go live in Autonomous Mode.
+OSTF v1.0 is locked.

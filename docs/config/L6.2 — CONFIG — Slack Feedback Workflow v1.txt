@@ -1,0 +1,277 @@
+WIOM — AUTOMATED SLACK FEEDBACK SYSTEM FOR OS EVOLUTION
+Version: 1.1
+Date: 2026-02-26
+Owner: SD (Founder)
+=========================================================
+
+1. PURPOSE
+=========================================================
+
+This document defines the automated feedback pipeline from the Wiom OS
+Assistant (Claude-powered) to SD via Slack. Every feedback item is
+auto-generated, auto-posted, and auto-structured. Zero manual steps
+for employees. Zero copy-paste. Zero relay.
+
+Two types of feedback flow through this system:
+A. GAP — Employee asked about an area where no OS exists yet
+B. IMPROVEMENT — Employee found a gap/edge case in an existing OS
+
+=========================================================
+2. ARCHITECTURE
+=========================================================
+
+The Wiom OS Assistant is deployed as a Claude API-powered service
+with native Slack integration. NOT a vanilla Claude Project.
+
+┌──────────────┐     ┌──────────────────┐     ┌─────────────┐
+│   Employee   │────>│  Wiom OS Bot     │────>│  Claude API  │
+│  (Slack or   │     │  (Middleware)     │<────│  (w/ system  │
+│   Web UI)    │<────│                  │     │   prompt +   │
+└──────────────┘     │  When feedback   │     │   context)   │
+                     │  is triggered:   │     └─────────────┘
+                     │       │          │
+                     │       ▼          │
+                     │  POST to Slack   │
+                     │  #os-feedback    │
+                     └──────────────────┘
+                              │
+                              ▼
+                     ┌──────────────────┐
+                     │  SD reviews in   │
+                     │  #os-feedback    │
+                     │  channel         │
+                     └──────────────────┘
+
+Components:
+1. MIDDLEWARE SERVICE — Thin app (Python/Node.js) that:
+   - Receives employee questions (via Slack bot or web chat)
+   - Calls Claude API with system prompt + knowledge base
+   - Returns Claude's answer to the employee
+   - Detects when Claude triggers feedback (structured JSON marker)
+   - Auto-posts feedback payload to Slack via webhook
+   - Logs all interactions for audit
+
+2. CLAUDE API — Claude with:
+   - System prompt (L6.1)
+   - All L1-L5 context documents as system context
+   - Returns answers + optional feedback JSON block
+
+3. SLACK INTEGRATION — Slack Bot API:
+   - Posts to #os-feedback channel
+   - Structured message with blocks (rich formatting)
+   - SD gets notified automatically
+
+=========================================================
+3. EMPLOYEE EXPERIENCE
+=========================================================
+
+The employee does NOTHING beyond asking a question and optionally
+typing "flag" if they want to escalate. Everything else is automated.
+
+FLOW:
+1. Employee asks question (via Slack DM to bot, or web interface)
+2. Bot responds with Claude's answer
+3. If feedback conditions are met (see Section 4), bot asks:
+   "Want me to flag this to SD?" or employee types "flag"
+4. Employee confirms (or bot auto-sends if employee explicitly asked)
+5. Employee sees: "Flagged to SD via #os-feedback."
+6. Done.
+
+NO: copy-paste, channel switching, form filling, or any manual action.
+
+=========================================================
+4. FEEDBACK TRIGGER CONDITIONS
+=========================================================
+
+The middleware detects feedback triggers from Claude's response.
+Claude includes a hidden JSON marker when feedback should fire.
+
+TRIGGER 1 — Employee challenges the answer
+Employee pushes back: "but what about...", "that doesn't work because...",
+"are you sure?", "this contradicts what we were told"
+
+TRIGGER 2 — Genuine edge case
+Primitives + guards don't clearly resolve the scenario.
+Multiple interpretations exist.
+
+TRIGGER 3 — Employee explicitly asks
+"flag", "send to SD", "escalate this", "this needs updating"
+→ Auto-send immediately. No additional confirmation needed.
+
+TRIGGER 4 — Claude's confidence is low
+Answer required significant interpretation or spans two OS domains
+with no clear owner.
+
+DO NOT TRIGGER WHEN:
+- Answer came clearly from a drafted OS doc (L5.*)
+- Derived answer is straightforward with high confidence
+- Question is general/informational ("what does P4 mean?")
+- Employee seems satisfied
+
+PASSIVE SIGNAL (not a trigger):
+Every derived answer ends with:
+"Source: derived from [files]. No formal OS exists. Type 'flag' to send to SD."
+
+=========================================================
+5. SLACK MESSAGE FORMAT
+=========================================================
+
+Auto-posted to #os-feedback as a Slack Block Kit message:
+
+┌─────────────── OS FEEDBACK ───────────────┐
+│                                           │
+│ Type: GAP / IMPROVEMENT                   │
+│ Asked by: @employee_name                  │
+│ Date: 2026-02-26 14:32 IST               │
+│ Channel: #[source channel or DM]          │
+│                                           │
+│ Relevant OS: [OS Name]                    │
+│ OS File: L5.XX or "Not yet drafted"       │
+│ Cluster: [1-Readiness / 2-Integrity /     │
+│           3-Value / 4-Experience]          │
+│ Primitives: P#, P#                        │
+│ Guards: F#, E#, S#                        │
+│                                           │
+│ ── QUESTION ──                            │
+│ [Employee's original question verbatim]   │
+│                                           │
+│ ── CLAUDE'S RESPONSE ──                   │
+│ [Summary of the answer given]             │
+│                                           │
+│ ── CONCERN ──                             │
+│ [Why feedback was triggered: employee     │
+│  pushback, edge case, gap, or low         │
+│  confidence detail]                       │
+│                                           │
+│ ── SOURCES USED ──                        │
+│ L3.5, L3.4, L4.2 (derived)               │
+│                                           │
+│ ── SUGGESTED OS ACTION ──                 │
+│ [What should be added/changed in the OS]  │
+│                                           │
+│ Priority: Low / Medium / High             │
+│                                           │
+└───────────────────────────────────────────┘
+
+=========================================================
+6. SLACK CHANNEL SETUP
+=========================================================
+
+#os-feedback
+  Purpose: Auto-posted feedback from OS Assistant
+  Members: SD (required), COS (required)
+  Rules:
+  - No manual posting — only bot posts here
+  - Discussion happens in thread replies only
+  - SD reacts with emoji to indicate status:
+    👀 = Seen, reviewing
+    📋 = Queued for next OS version
+    ✅ = Addressed in updated OS
+    🔄 = Needs more context (SD asks in thread)
+    ⏳ = Deferred
+
+#os-updates
+  Purpose: SD announces new/updated OS versions
+  Members: All Wiom employees
+  Bot auto-posts here when SD uploads a new L5.* file
+
+=========================================================
+7. SD's REVIEW WORKFLOW
+=========================================================
+
+WEEKLY CADENCE:
+
+Step 1 — TRIAGE
+Review #os-feedback items since last review:
+- Real gap or misunderstanding?
+- Which OS affected?
+- Quick fix or structural addition?
+
+Step 2 — PRIORITIZE
+Dashboard (auto-generated weekly by bot):
+- Feedback count by OS
+- Feedback count by cluster
+- High-priority items count
+- Repeat questions (same OS flagged multiple times)
+
+Step 3 — ACT
+a) OS exists → Edit OS doc → Upload new L5.* → Bot auto-refreshes context
+b) OS doesn't exist → Add to drafting queue → Draft immediately if critical
+c) Ambiguous → Reply in #os-feedback thread
+
+Step 4 — CLOSE
+- React ✅ on addressed items
+- Bot posts to #os-updates: "[OS Name] v[X.Y] published."
+- Claude API context auto-refreshed with new document
+
+=========================================================
+8. HOW SD UPDATES THE OS (AUTO-REFRESH)
+=========================================================
+
+When SD publishes a new or updated OS document:
+
+1. DRAFT the OS document following OSTF v1.0 (L4.3)
+2. SAVE to Google Drive (source of truth with version history)
+3. UPLOAD to the middleware's document store:
+   - File name: L5.[XX] — OS — [Name] v[X.Y].txt
+   - Middleware auto-includes in next Claude API call
+   - No manual Claude Project updates needed
+4. Bot auto-announces in #os-updates
+5. System prompt Section 12 auto-tracks which L5.* files exist
+
+VERSION NAMING:
+- v0.1 = System-generated skeleton
+- v1.0 = First founder-drafted version
+- v1.1, v1.2... = Incremental updates
+- v2.0 = Major structural revision
+
+=========================================================
+9. TECH STACK (BUILD SPEC)
+=========================================================
+
+MIDDLEWARE:
+- Language: Python (FastAPI) or Node.js (Express)
+- Claude: Anthropic API (claude-sonnet-4-6 or claude-opus-4-6)
+- Context: All L1-L5 docs loaded as system context
+- Slack: Slack Bot API (Bot Token) + Incoming Webhooks
+- Storage: Google Drive API for doc sync, or local file store
+- Auth: Slack workspace SSO (employee identity auto-captured)
+
+DEPLOYMENT:
+- Single container (Railway / Render / AWS Lambda)
+- Slack bot installed in Wiom workspace
+- Employees interact via:
+  a) Slack DM to @wiom-os-bot, OR
+  b) Slack channel mention @wiom-os-bot, OR
+  c) Web UI (optional, if non-Slack access needed)
+
+ESTIMATED BUILD:
+- Core bot + Claude API integration: 1-2 days
+- Slack feedback auto-posting: half day
+- Document refresh pipeline: half day
+- Testing + deployment: 1 day
+- Total: 3-4 days for a competent developer
+
+=========================================================
+10. METRICS (AUTO-TRACKED BY BOT)
+=========================================================
+
+Weekly auto-report posted to #os-updates:
+- Total questions asked
+- Total feedback items generated
+- Breakdown by type (GAP vs IMPROVEMENT)
+- Breakdown by OS (which OS gets most questions?)
+- Breakdown by cluster
+- Items addressed vs pending
+- Repeat question patterns (same topic flagged 3+ times)
+- Average time from feedback to OS update
+
+These tell SD:
+- Which OS to draft next (highest GAP count)
+- Which existing OS has most gaps (highest IMPROVEMENT count)
+- Whether the system is being adopted
+- Whether OS quality is improving
+
+=========================================================
+END OF DOCUMENT
+=========================================================

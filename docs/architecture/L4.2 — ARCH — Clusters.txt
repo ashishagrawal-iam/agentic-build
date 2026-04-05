@@ -1,0 +1,393 @@
+﻿CLUSTER BRIEF 1
+READINESS & GOVERNANCE
+(Meta-level cluster)
+The system question this cluster answers
+“Can Wiom act safely right now?”
+This cluster exists to prevent premature growth, partner starvation, and system panic.
+If this cluster blocks, all other execution pauses.
+________________
+
+
+Primitives this cluster implements
+* P4: Risk Allocation
+* P7: Participation Gradient
+* P11: Replaceability
+(You do not need to interpret these primitives. Execute within this cluster’s rules.)
+________________
+
+
+OSes inside this cluster
+* Supply Formation & Readiness OS
+* System Capacity & Adequacy OS
+________________
+
+
+What decisions happen here
+* Whether to onboard new partners
+* Whether to expand into a new area
+* Whether to increase or slow growth
+* Whether current demand is sufficient for existing partners
+This cluster decides if we act — not how.
+________________
+
+
+What teams CAN do
+* Surface capacity signals
+* Flag partner starvation risk
+* Propose growth actions for review
+* Pause execution when adequacy is unclear
+________________
+
+
+What teams CANNOT do
+* Push growth because targets exist
+* Onboard partners “in anticipation”
+* Override capacity limits
+* Treat demand sufficiency as a metric debate
+________________
+
+
+How execution looks today
+* Mostly human-executed
+* System provides signals
+* Founder / Ops validate readiness
+Over time, this will move toward system-enforced blocking.
+________________
+
+
+Escalation rule
+If there is any doubt about readiness, pause and escalate.
+Readiness errors are expensive and irreversible.
+________________
+
+
+One-line rule
+If readiness is unclear, we do not act.
+________________
+________________
+
+
+CLUSTER BRIEF 2
+INTEGRITY & ENFORCEMENT
+(System spine)
+The system question this cluster answers
+“Is system authority intact?”
+This cluster protects Wiom’s rules from erosion, negotiation, or bypass.
+________________
+
+
+Primitives this cluster implements
+* P4: Risk Allocation
+* P6: Enforcement & Governance
+________________
+
+
+OSes inside this cluster
+* Quality OS
+* Enforcement & FPV OS
+* Risk Management OS
+________________
+
+
+What decisions happen here
+* Whether behavior is acceptable or drifting
+* Whether an issue is performance-related or a fundamental violation
+* What corrective action applies
+This cluster protects truth, not convenience.
+________________
+
+
+What teams CAN do
+* Surface quality patterns
+* Flag suspected violations
+* Apply predefined enforcement actions
+* Explain outcomes to partners
+________________
+
+
+What teams CANNOT do
+* Negotiate outcomes
+* Make exceptions “this one time”
+* Enforce event-by-event
+* Delay integrity enforcement
+________________
+
+
+How enforcement works
+* Performance issues → evaluated on weekly patterns
+* Fundamental violations → immediate system action
+Humans explain.
+The system decides.
+________________
+
+
+Escalation rule
+If enforcement feels uncomfortable or emotional, escalate.
+Discomfort is a signal that integrity is at stake.
+________________
+
+
+One-line rule
+We protect system authority before we protect relationships.
+________________
+________________
+
+
+CLUSTER BRIEF 3
+VALUE & ECONOMICS
+(Platform health)
+The system question this cluster answers
+“Is value accruing correctly, and is risk sitting in the right place?”
+This cluster ensures Wiom grows without pushing risk or pressure onto partners.
+________________
+
+
+Primitives this cluster implements
+* P1: Demand Origin
+* P3: Pricing Authority
+* P4: Risk Allocation
+* P5: Value Accrual
+________________
+
+
+OSes inside this cluster
+* Demand & Allocation OS
+* Pricing & Change OS
+* Payments & Settlement OS
+* Compensation OS
+________________
+
+
+What decisions happen here
+* How demand is allocated
+* How pricing changes are rolled out
+* How payments and payouts flow
+* Whether economics preserve partner calm
+________________
+
+
+What teams CAN do
+* Improve efficiency within pricing rules
+* Propose pricing or payout changes (for review)
+* Monitor economic stability signals
+________________
+
+
+What teams CANNOT do
+* Introduce commissions or % payouts
+* Link partner earnings to customer payment value
+* Create incentives that shift system risk to partners
+* Change pricing locally or informally
+________________
+
+
+How execution looks today
+* Mix of human-supervised and automated
+* High sensitivity to drift — escalate early
+________________
+
+
+Escalation rule
+If a proposal makes partners anxious, confused, or defensive, pause and escalate.
+Economic calm is non-negotiable.
+________________
+
+
+One-line rule
+If economics require persuasion, they are wrong.
+________________
+________________
+
+
+CLUSTER BRIEF 4
+PARTNER EXPERIENCE & LEARNING
+(Stability layer)
+The system question this cluster answers
+“Are partners becoming better without gaining power?”
+This cluster ensures partners grow in capability and confidence — not leverage.
+________________
+
+
+Primitives this cluster implements
+* P5: Value Accrual
+* P7: Participation Gradient
+* P8: Information Asymmetry
+* P9: Feedback & Voice
+* P10: Exit & Failure
+* P11: Replaceability
+________________
+
+
+OSes inside this cluster
+* Partner Selection OS
+* Partner Onboarding OS
+* Partner Progression OS
+* Capability Development OS
+* Data Access & Dashboard OS
+* Voice & Change Log OS
+* Exit OS
+* Capacity & Coverage OS
+________________
+
+
+What decisions happen here
+* How partners are selected and trained
+* How advantage compounds over time
+* What information partners can see
+* How feedback is heard and responded to
+* How exits happen cleanly
+________________
+
+
+What teams CAN do
+* Improve clarity, tooling, and fluency
+* Reduce friction for capable partners
+* Listen and synthesize partner feedback
+* Support clean exits
+________________
+
+
+What teams CANNOT do
+* Create tiers, badges, or rankings
+* Expose customer data
+* Grant special privileges
+* Trade voice for exceptions
+* Make partners irreplaceable
+________________
+
+
+How partner growth works
+Partners improve through:
+* capability
+* predictability
+* system fluency
+Not through:
+* status
+* ownership
+* negotiation
+________________
+
+
+Escalation rule
+If a change makes partners feel powerful instead of capable, pause and escalate.
+________________
+
+
+One-line rule
+Partners get better. They do not get authority.
+________________
+________________
+
+
+FINAL NOTE TO THE TEAM
+These four clusters are the only way we prioritise work at Wiom.
+You are not expected to memorise primitives.
+You are expected to:
+* know which cluster you operate in
+* execute within its rules
+* escalate when boundaries are unclear
+Primitives define truth.
+Clusters define priority.
+OSes define execution.
+________________
+
+
+PRIORITY 1: Cluster 2 (Integrity & Enforcement)
+Why: System authority not yet automated, ops team stretched
+Risk: Drift if not systematized immediately
+Next 30 days: Build Enforcement OS, Quality OS
+
+
+PRIORITY 2: Cluster 1 (Readiness & Governance)  
+Why: Growth pressure increasing, need governor
+Risk: Onboard too many partners, create starvation
+Next 30 days: Build System Capacity OS
+
+
+PRIORITY 3: Cluster 3 (Value & Economics)
+Why: Compensation working but manual
+Risk: Economics errors create partner panic
+Next 30 days: Document Compensation OS
+
+
+PRIORITY 4: Cluster 4 (Partner Experience)
+Why: Functioning adequately, not urgent
+Risk: Long-term attrition if not addressed
+Next 60-90 days: Build Progression OS, Voice OS
+
+
+
+
+🔷 CLUSTER 1: READINESS & GOVERNANCE
+(Meta-level system stability)
+Objective
+Ensure Wiom only grows or acts when the system can absorb the action without violating weekly calm, economic viability, or service integrity.
+What this means
+* Growth is gated.
+* Capacity mismatches are blocked.
+* Supply does not outrun demand.
+* Demand does not outrun enforcement.
+This cluster prevents premature acceleration.
+________________
+
+
+🔷 CLUSTER 2: INTEGRITY & ENFORCEMENT
+(System authority spine)
+Objective
+Preserve system authority by ensuring rules are clear, non-negotiable, and enforced consistently without fear, favoritism, or discretion.
+What this means
+* Violations are contained.
+* Enforcement is impersonal.
+* No exceptions culture.
+* No silent drift.
+This cluster prevents politics and erosion.
+________________
+
+
+🔷 CLUSTER 3: VALUE & ECONOMICS
+(Category and economic coherence)
+Objective
+Ensure value accrues to the system correctly, risk remains centralized, and economic incentives never reintroduce selling, negotiation, or leverage capture.
+What this means
+* Pricing stays system-controlled.
+* Risk never shifts to partners.
+* Incentives never distort behavior.
+* Category identity remains intact.
+This cluster prevents economic corruption of the model.
+________________
+
+
+🔷 CLUSTER 4: PARTNER CAPABILITY & SYSTEM EXPERIENCE
+(Compounding without power)
+Objective
+Ensure partners become more capable, more fluent, and more stable over time—without accumulating leverage over customers, pricing, or system rules.
+What this means
+* Advantage compounds through capability.
+* Friction reduces with tenure.
+* Dignity increases.
+* Power does not.
+This cluster prevents status games and leverage drift.
+________________
+
+
+🔒 System-Level Synthesis
+Each cluster protects the system from a different failure mode:
+Cluster
+	Protects Against
+	Readiness
+	Premature growth & starvation
+	Integrity
+	Rule erosion & politics
+	Value
+	Incentive distortion & leverage creep
+	Partner Capability
+	Status games & hidden power
+	________________
+
+
+One-Line Model to Use 
+Cluster 1 controls pace.
+Cluster 2 protects authority.
+Cluster 3 protects economics.
+Cluster 4 protects dignity.
+________________

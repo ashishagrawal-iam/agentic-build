@@ -1,0 +1,147 @@
+WIOM
+PARAMETER DEPENDENCY MAP
+Cross-OS Parameter Coupling — Wave 1
+
+1. How to Read This Map
+Every row is a parameter that affects behavior in another OS. If the source parameter changes and the dependent OS is not reviewed, the system may produce contradictory outcomes.
+Rule: If a parameter in this map changes, every 'Affects' OS must be reviewed before the change goes live. No exceptions.
+
+2. Quality OS Parameters (Upstream)
+Quality OS is the highest-centrality node. Its parameters propagate to all downstream OSes. These are the most critical couplings in the system.
+2.1 Evaluation Window Family
+2.2 Visibility & Pull Mechanics
+2.3 Degradation Thresholds
+2.4 Recovery Pace
+
+3. Anticipated Downstream Couplings (Pre-Draft)
+These parameters don't exist yet. They will be created when Enforcement, Compensation, and Allocation OSes are drafted. Documenting them now prevents surprise coupling at lock time.
+Pre-draft Rule: When drafting any downstream OS, this section must be reviewed first. If the OS creates a parameter that couples with Quality, add it to Section 2 or update this section. No downstream OS may lock without parameter coupling review.
+
+4. Wave 1 Parameter Reconciliation Gate
+Before Wave 1 is declared locked, a Parameter Reconciliation Review must verify alignment across all locked OSes. This is separate from Loop Completeness Gate (which verifies feedback loops) and separate from interface contract review (which verifies state/trigger contracts).
+4.1 Reconciliation Checklist
+Gate Rule: If any check fails, Wave 1 cannot lock. Fix the parameter misalignment, then re-run the gate. This is non-negotiable.
+
+5. Governance
+This map is a living artifact. It is not documentation — it is a safety mechanism. If it is stale, parameter misalignment is invisible. (See GER-06 in Execution Risk Register.)
+6. What This Map Is Not
+Field | Value
+Version | 1.2
+Status | Living document — updated at each OS lock
+Authority | Founder
+Purpose | Track parameter couplings across OSes. Prevent silent misalignment. Gate Wave 1 lock.
+Scope | Wave 1 OSes: Quality, Enforcement & FPV, Compensation, Demand & Allocation (symbolic)
+Changelog v1.1 | Added P17 (Chronic At Risk Window) coupling. Added recovery-routing freeze cross-OS dependency (ENF_RESTRICTED + QUAL_RECOVERY = Allocation holds). Added reconciliation checklist item for routing freeze.
+Changelog v1.2 | P17 split into domain-specific family (P17-SS, P17-SR, P17-IQ) with combining rule (minimum among degraded domains). P18 (Installation Sample Minimum) added with Allocation interaction note.
+
+Column | Meaning
+Param ID | Parameter identifier in the source OS.
+Owned By | The OS that sets this parameter's value.
+Affects | The OS(es) whose behavior depends on this parameter.
+Coupling Type | How the dependency works:
+• Structural: the dependent OS's logic references this parameter ID.
+• Temporal: the dependent OS's timing must align.
+• Threshold: the dependent OS's trigger conditions depend on this value.
+Risk If Misaligned | What goes wrong if these are out of sync.
+Reconciliation Trigger | When alignment must be verified.
+
+Param ID | Owned By | Affects | Coupling Type | Risk If Misaligned | Reconciliation Trigger
+P01
+(Eval Window — Stability) | Quality OS | Enforcement OS
+Compensation OS
+Demand & Allocation OS | Temporal + Structural | Enforcement evaluates on a different cadence than Quality → pattern-watch fires too early/late.
+Compensation bonus cycle misaligned → bonus paused mid-window.
+Routing signals arrive at wrong frequency. | Enforcement OS lock
+Compensation OS lock
+Allocation OS lock
+P08
+(Eval Window — Resolution) | Quality OS | Enforcement OS
+Compensation OS | Temporal | Same as P01 if Resolution window differs from Stability. Enforcement must handle multi-cadence input. | Enforcement OS lock
+P01/P08 variant
+(Eval Window — Installation) | Quality OS | Enforcement OS
+Capability Dev OS | Temporal | If Installation window is longer (14 or 21 days), Enforcement must not act on Installation signals at Stability cadence. Capability Dev enablement timing misaligned. | Enforcement OS lock
+
+Param ID | Owned By | Affects | Coupling Type | Risk If Misaligned | Reconciliation Trigger
+P15
+(Visibility Delay) | Quality OS | Enforcement OS
+Compensation OS
+Demand & Allocation OS | Temporal — HARD CONSTRAINT | If Enforcement acts INSIDE P15, the visibility window is violated. CSP punished before seeing state change. VBC invariant broken.
+If Compensation pauses bonus inside P15, same violation.
+If Allocation tapers routing inside P15, same. | Every downstream OS lock.
+P15 < P01 must hold.
+Most critical coupling in the system.
+P16
+(Pull Ratio Threshold) | Quality OS | All downstream OSes (diagnostic) | Threshold | Low risk of direct misalignment. But if P16 is set too generously, GER-01 (vanity metric) activates. If too strict, triggers unnecessary visibility redesign cycles. | Wave 1 lock
+Quarterly review
+
+Param ID | Owned By | Affects | Coupling Type | Risk If Misaligned | Reconciliation Trigger
+P02–P07
+(Uptime %, breach counts, rework %) | Quality OS | Enforcement OS (indirectly)
+Compensation OS (indirectly) | Threshold (indirect) | Enforcement and Compensation don't consume these values directly — they consume Quality states. But if thresholds are too tight, Quality over-triggers AT_RISK/NON_COMPLIANT, and downstream OSes fire too often.
+If too loose, degradation tolerated. | Calibration cycles.
+Monitor: downstream trigger volume after threshold change.
+P12
+(Minimum Connection Count) | Quality OS | Demand & Allocation OS | Structural | If P12 is set too high, many CSPs go unevaluated → Allocation has no quality signal for routing decisions. If too low, noisy evaluations for low-volume CSPs produce false signals. | Allocation OS lock
+Ops data (D1, D16)
+
+Param ID | Owned By | Affects | Coupling Type | Risk If Misaligned | Reconciliation Trigger
+P09–P11
+(Recovery windows: At Risk, Non-Compliant) | Quality OS | Enforcement OS
+Compensation OS
+Exit OS | Temporal + Structural | Enforcement: if Enforcement has its own 'reset' concept, it must align with Quality's recovery windows. A CSP in Quality RECOVERY should not still be in Enforcement escalation.
+Compensation: bonus resume must not precede Quality state recovery.
+Exit: B1 viability assessment must account for recovery trajectory. | Enforcement OS lock
+Compensation OS lock
+Exit OS lock
+P13–P14
+(Composite triggers) | Quality OS | Enforcement OS
+Exit OS | Threshold | Composite NON_COMPLIANT triggers both Enforcement evaluation and Exit B1 signal. If composite logic changes, both must be reviewed. | Wave 1 lock
+P17 family
+(P17-SS, P17-SR, P17-IQ)
+Chronic At Risk Window | Quality OS | Enforcement OS | Temporal + Threshold | Domain-specific chronic AT_RISK escalation. P17-SS (Service Stability) shortest: high signal density. P17-IQ (Installation Quality) longest: discrete signal, subject to P18 sample minimum. Combining rule: if multiple domains degraded, minimum P17 applies. Enforcement must account for this escalation path — same NON_COMPLIANT state but different cause (persistence, not threshold breach). | Enforcement OS lock
+Calibration cycles
+P18
+(Installation Sample Minimum) | Quality OS | None direct
+(affects P17-IQ indirectly) | Precondition | If installations in window < P18, IQ domain evaluation suspends. Window does not count toward P17-IQ. Prevents statistical unfairness for low-volume CSPs. Interacts with Allocation: if routing is tapered (ENF_RESTRICTED), installs decrease, which may trigger P18 suspension — this is correct behavior (low signal = suspended evaluation, not punished evaluation). | Calibration cycles
+Allocation OS lock
+
+Expected Param | Expected Owner | Couples With | Coupling Type | Constraint | Reconciliation Trigger
+Enforcement evaluation cadence | Enforcement OS | Quality P01 | Temporal | Must be ≥ P01. Enforcement cannot evaluate faster than Quality produces states. | Enforcement OS lock
+Enforcement pattern-watch duration | Enforcement OS | Quality P01, P15 | Temporal | Must span multiple P01 windows. Cannot start counting inside P15. | Enforcement OS lock
+Enforcement escalation spacing | Enforcement OS | Quality P01, P09–P11 | Temporal | Escalation steps must be spaced in multiples of P01. Recovery resets must align with Quality recovery windows. | Enforcement OS lock
+Enforcement consequence activation delay | Enforcement OS | Quality P15 | Temporal — HARD | Enforcement must NOT act inside P15. Earliest Enforcement action = state change + P15. | Enforcement OS lock
+Bonus review cycle | Compensation OS | Quality P01, P15 | Temporal | Bonus eligibility review must align with Quality evaluation windows. Bonus pause must not activate inside P15. | Compensation OS lock
+Bonus resume trigger | Compensation OS | Quality P09–P11 | Structural | Resume must reference Quality RECOVERY → COMPLIANT transition, not independent timer. | Compensation OS lock
+Routing signal consumption cadence | Allocation OS | Quality P01 | Temporal | Allocation consumes ROUTING_STATE from Quality. Must not re-evaluate routing faster than Quality updates state. | Allocation OS lock
+Routing taper activation | Allocation OS | Quality P15 | Temporal — HARD | Routing taper must NOT activate inside P15. Same VBC constraint as Enforcement. | Allocation OS lock
+Recovery routing freeze | Allocation OS | Enforcement state + Quality P09–P11 | Cross-OS — HARD | When ENF_STATE_RESTRICTED + QUAL_STATE_RECOVERY: Allocation must HOLD routing at current level. No further taper (prevents recovery signal starvation for Installation Quality). No restoration until QUAL_STATE_COMPLIANT. Without this, restricted CSPs cannot generate enough installation data to prove recovery. | Allocation OS lock
+Enforcement OS lock
+Exit B1 assessment window | Exit OS | Quality P01, P09–P11 | Temporal + Structural | B1 viability assessment must span multiple Quality evaluation windows. Must account for recovery trajectory — a CSP in RECOVERY should not trigger B1. | Exit OS lock
+
+Check | Verified?
+Do Enforcement evaluation windows align with Quality P01? (Enforcement cadence ≥ P01) | [ Y / N ]
+Does Enforcement NEVER act inside Quality P15? (consequence activation > state change + P15) | [ Y / N ]
+Does Compensation NEVER pause bonus inside Quality P15? | [ Y / N ]
+Does Allocation NEVER taper routing inside Quality P15? | [ Y / N ]
+Are Enforcement escalation steps spaced in multiples of Quality P01? | [ Y / N ]
+Do Enforcement resets align with Quality recovery windows (P09–P11)? | [ Y / N ]
+Does Compensation bonus resume reference Quality RECOVERY → COMPLIANT, not independent timer? | [ Y / N ]
+Does Exit B1 assessment span multiple Quality P01 windows? | [ Y / N ]
+Does Exit B1 exclude CSPs currently in Quality RECOVERY state? | [ Y / N ]
+Does Allocation hold routing constant (no further taper, no restoration) when ENF_RESTRICTED + QUAL_RECOVERY? | [ Y / N ]
+Does any parameter create same-cycle circularity? (If yes → declare cycle-breaking mechanism) | [ Y / N ]
+Are all domain-specific window differences (Stability vs Resolution vs Installation) handled consistently by downstream OSes? | [ Y / N ]
+Has every parameter in Section 2 been reviewed against its 'Affects' column since last change? | [ Y / N ]
+
+Event | Required Action
+Quality OS parameter change | Review all rows in Section 2 where this parameter appears. Notify all 'Affects' OS owners.
+Downstream OS lock | Run reconciliation check for all couplings between the new OS and Quality. Update Section 3 with actual parameter IDs (replace anticipated entries).
+Wave lock | Run full Reconciliation Gate (Section 4). All checks must pass.
+New coupling discovered | Add to Section 2 or 3 immediately. Do not wait for next review cycle.
+Parameter added to any OS | Check this map. If it couples with another OS, add a row. If it doesn't, verify that 'no coupling' is intentional.
+
+This Is NOT | Why
+A parameter table | Parameter values live in each OS document. This map tracks couplings, not values.
+A full dependency graph | This tracks parameter-to-parameter couplings only. State and trigger dependencies live in Cross-OS Interface Contracts (OSTF §7–8).
+A substitute for Loop Completeness Gate | Loops verify feedback behavior. This verifies parameter alignment. Both are required at Wave lock.
+Static | Updated at every OS lock, every parameter change, every Wave lock.

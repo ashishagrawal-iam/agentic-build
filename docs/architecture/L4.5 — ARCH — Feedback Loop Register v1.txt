@@ -1,0 +1,514 @@
+WIOM
+FEEDBACK LOOP REGISTER
+Cross-OS System Loops
+v1.0
+Field
+Value
+Version
+1.0
+Status
+Living document — updated at each OS lock and Wave lock
+Authority
+Founder
+Purpose
+Prove system-level feedback loops exist, are wired, and are safe. Pull is not an OS property — it is a system property that emerges across OS boundaries. This register documents the cross-OS loops that produce pull behavior.
+Scope
+Wave 1 canonical system loops + integrity workflow. Updated when downstream OSes (Compensation, Allocation, Exit) lock.
+Gate
+Loop Completeness Gate: every canonical loop must have both visibility path and consequence path wired before Wave 1 can exit calibration.
+References
+OSTF §7.6 (Pull Ratio canonical definition)Quality OS v1.5Enforcement & FPV OS v1.4Parameter Dependency Map v1.2
+
+§1. Register Structure
+The register contains two levels of entries:
+Level
+What It Contains
+Pull Ratio Applies?
+Level A — Canonical System Loops
+Cross-OS loops that prove pull behavior exists. Each loop spans truth production, posture determination, consequence execution, behavioral response, and truth recovery. These are the loops the system must get right.
+Yes — Pull Ratio is measured per canonical loop
+Level B — Integrity Workflows
+Binary non-pull workflows (FPV). No self-correction window. No visibility path. Included for completeness and to explicitly mark them as non-pull.
+No — Pull Ratio does not apply. FPV false positive rate is the health metric.
+What is NOT registered: OS-internal state machines (Quality metrics → state transitions) are not loops. A loop requires: visibility → behavioral response → system state change. If there is no external behavioral response, it is a computation, not a loop.
+
+§2. Level A — Canonical System Loops
+LOOP-SYS-01: Quality Visibility → Self-Correction Loop
+The primary pull loop. If this loop works, most CSPs never reach enforcement.
+Attribute
+Specification
+Loop ID
+LOOP-SYS-01
+Loop Name
+Quality Visibility → Self-Correction
+Loop Type
+Pull (visibility-driven self-correction)
+Purpose
+CSP sees quality truth on dashboard, self-corrects before any consequence fires. This is the primary behavioral path the system is designed to produce.
+Step
+OS Responsible
+Action
+Interface
+1. Truth production
+Quality OS
+Evaluates CSP metrics per P01. Produces domain states + composite SLA state. Publishes metrics (value + threshold + trend).
+QUAL_LEVER_METRIC_PUBLISH → Data Access OS
+2. Visibility
+Data Access OS → App
+Dashboard renders: metric value, threshold, trend direction, composite state banner. CSP sees their quality truth.
+Dashboard (continuous, near-real-time)
+3. Self-correction window
+Quality OS (P15)
+If state degrades, consequence triggers are delayed by P15. CSP has P15 hours to self-correct.
+Trigger Scheduler (delayed queue)
+4a. CSP self-corrects
+CSP (external)
+CSP sees degradation, takes corrective action. Quality metrics improve. State recovers.
+Behavioral response → Telemetry → Quality OS
+4b. Loop closes (pull path)
+Quality OS
+Next evaluation: metrics improved. State recovers. Scheduled triggers CANCELLED. No consequence fires.
+Trigger Scheduler: cancel pending triggers
+5. Pull Ratio measured
+Loop Metrics Service
+Cycle counted as 'visibility path resolved.' Pull Ratio increments.
+LOOP-SYS-01 pull path
+Loop Health Metric
+Target
+Failure Signal
+Pull Ratio (LOOP-SYS-01)
+≥ [P16] per domain
+If Pull Ratio < P16 for 2+ consecutive cycles: visibility is failing. Dashboard or enablement design review required.
+Self-correction time
+Within P15
+If most self-corrections happen after P15: P15 is too short, or dashboard is not actionable.
+Visibility reach
+100% of degraded CSPs see their state
+If any CSP degrades without dashboard showing it: Data Access OS or metric publish is broken.
+LOOP-SYS-01 is the most important loop in the system. If Pull Ratio is high, the system is working as designed. If Pull Ratio is low, no amount of enforcement will fix the system — fix visibility first.
+
+LOOP-SYS-02: Enforcement → Routing Consequence → Recovery Loop
+When LOOP-SYS-01 fails (CSP did not self-correct), the system escalates. This loop applies routing consequences to change behavior.
+Attribute
+Specification
+Loop ID
+LOOP-SYS-02
+Loop Name
+Enforcement → Routing Consequence → Recovery
+Loop Type
+Consequence (enforcement-driven behavioral change via exposure reduction)
+Purpose
+CSP who did not self-correct after visibility now experiences routing taper. Reduced opportunity creates economic pressure to improve. CSP improves. Quality recovers. Enforcement auto-clears.
+Step
+OS Responsible
+Action
+Interface
+1. P15 expires
+Trigger Scheduler
+CSP did not self-correct. Delayed trigger emitted.
+Event Bus → Enforcement OS
+2. Pattern detection
+Enforcement OS
+Evaluates sustained Quality state. AT_RISK → PATTERN_WATCH (immediate). NON_COMPLIANT sustained → RESTRICTED.
+ENF_LEVER_PERF_EVAL, ENF_LEVER_RESTRICT
+3. Restriction trigger
+Enforcement OS
+Emits ENFORCE_TRIGGER_RESTRICTION.
+Event Bus → Allocation OS
+4. Routing taper
+Allocation OS
+Receives trigger. Begins routing taper: reduces new connection allocation to this CSP.
+Allocation rule engine (consequence execution)
+5. Behavioral response
+CSP (external)
+Fewer new connections. Economic pressure. CSP improves service quality.
+Behavioral response → Telemetry → Quality OS
+6. Quality recovers
+Quality OS
+Metrics improve. Domain states recover. Composite → RECOVERY → COMPLIANT.
+QUAL_STATE transitions
+7. Enforcement clears
+Enforcement OS
+On QUAL_STATE_COMPLIANT: auto-clear to ENF_STATE_CLEAR. Emits ENFORCE_TRIGGER_RESTRICTION_LIFTED.
+Event Bus → Allocation OS
+8. Routing restores
+Allocation OS
+Receives restriction lifted. Restores routing allocation.
+Allocation rule engine
+9. Loop closes
+Loop Metrics Service
+Cycle counted as 'consequence path resolved.' Pull Ratio: consequence path.
+LOOP-SYS-02 consequence path
+Loop Health Metric
+Target
+Failure Signal
+Consequence-to-recovery rate
+> 50% of RESTRICTED CSPs recover to COMPLIANT
+If < 50%: consequences are not changing behavior. Either routing taper is too weak (no pressure) or too strong (recovery starvation). Review Allocation taper curve.
+Recovery completion rate
+> 50% of RECOVERY CSPs reach COMPLIANT
+If < 50%: recovery is structurally harder than degradation. Check P18 (installation sample), routing freeze during RECOVERY (Parameter Dependency Map v1.2).
+Oscillation rate
+< 20% of CSPs bounce RESTRICTED → CLEAR → RESTRICTED within 3 windows
+If > 20%: system is creating compliance cycling, not sustainable improvement. Review Quality thresholds or Enforcement E02 calibration.
+Recidivism rate
+< 15% of CSPs return to RESTRICTED within 3 windows of clearing
+If > 15%: auto-clear without probation is enabling gaming. Consider Quality-level oscillation detection, not Enforcement probation (T-ENF-3).
+Recovery Catch-22 Guard: When ENF_RESTRICTED + QUAL_RECOVERY, Allocation holds routing constant (no further taper, no restoration). This is documented in Parameter Dependency Map v1.2 and prevents signal starvation for Installation Quality (P18 interaction).
+
+LOOP-SYS-03: Enforcement → Compensation Consequence → Recovery Loop
+Parallel to LOOP-SYS-02 but through economic incentive (bonus), not exposure (routing).
+Attribute
+Specification
+Loop ID
+LOOP-SYS-03
+Loop Name
+Enforcement → Compensation Consequence → Recovery
+Loop Type
+Consequence (enforcement-driven behavioral change via economic incentive)
+Purpose
+CSP who did not self-correct experiences bonus pause. Loss of bonus income creates economic incentive to improve. CSP improves. Quality recovers. Bonus resumes.
+Step
+OS Responsible
+Action
+Interface
+1–3
+(Same as LOOP-SYS-02)
+P15 expires → Enforcement evaluates → Emits ENFORCE_TRIGGER_RESTRICTION
+(Same as LOOP-SYS-02 steps 1–3)
+4. Bonus pause
+Compensation OS
+Receives ENFORCE_TRIGGER_RESTRICTION. Pauses bonus eligibility for this CSP.
+Compensation rule engine (consequence execution)
+5. Behavioral response
+CSP (external)
+Bonus income lost. Economic incentive to improve service quality.
+Behavioral response → Telemetry → Quality OS
+6–7
+(Same as LOOP-SYS-02)
+Quality recovers → Enforcement auto-clears → ENFORCE_TRIGGER_RESTRICTION_LIFTED
+(Same)
+8. Bonus resumes
+Compensation OS
+Receives restriction lifted. Resumes bonus eligibility.
+Compensation rule engine
+9. Loop closes
+Loop Metrics Service
+Cycle counted.
+LOOP-SYS-03 consequence path
+Loop Health Metric
+Target
+Failure Signal
+Bonus-driven recovery rate
+> 40% of bonus-paused CSPs recover
+If < 40%: bonus is not a meaningful incentive. Either bonus amount is too small or CSPs have alternative income sources that reduce sensitivity.
+Bonus sensitivity
+CSPs with paused bonuses show faster recovery than routing-only CSPs
+If no difference: bonus is not driving behavior. It is a dead lever. Review Compensation structure.
+LOOP-SYS-02 (routing) and LOOP-SYS-03 (compensation) fire from the same trigger (ENFORCE_TRIGGER_RESTRICTION). They operate in parallel. Downstream precedence: if integrity suspension also active, payout freeze overrides bonus pause (INV-ENF-09, §7.1 Downstream Precedence).
+
+LOOP-SYS-04: Enforcement → Pre-Exit → Exit Assessment Loop
+Terminal performance loop. When consequence loops fail to produce recovery.
+Attribute
+Specification
+Loop ID
+LOOP-SYS-04
+Loop Name
+Enforcement → Pre-Exit → Exit Assessment
+Loop Type
+Terminal (non-recovering CSP exits network)
+Purpose
+CSP has been RESTRICTED for E03 additional windows without recovery. System signals Exit OS to begin B1 viability assessment. CSP may still recover to COMPLIANT during assessment (ENFORCE_TRIGGER_PRE_EXIT_RESOLVED_VIABLE). If not, exit proceeds.
+Step
+OS Responsible
+Action
+Interface
+1. Sustained NON_COMPLIANT
+Quality OS
+CSP has been NON_COMPLIANT for E02 + E03 evaluation windows total.
+QUAL_STATE_NON_COMPLIANT (sustained)
+2. PRE_EXIT
+Enforcement OS
+Enters ENF_STATE_PRE_EXIT. Emits ENFORCE_TRIGGER_PRE_EXIT.
+Event Bus → Exit OS
+3. B1 assessment
+Exit OS
+Begins B1 viability assessment. Continues during RECOVERY (does not pause).
+Exit OS rule engine
+4a. CSP recovers during assessment
+Quality OS → Enforcement
+QUAL_STATE_COMPLIANT. Enforcement auto-clears. Emits ENFORCE_TRIGGER_PRE_EXIT_RESOLVED_VIABLE. Exit OS closes B1 as 'viable.'
+Event Bus → Exit OS
+4b. CSP does not recover
+Exit OS
+B1 assessment concludes: CSP not viable. Exit process initiated.
+Exit OS (B1 outcome)
+5. Loop closes
+Loop Metrics Service
+Cycle counted as terminal exit (if 4b) or late recovery (if 4a).
+LOOP-SYS-04
+Loop Health Metric
+Target
+Failure Signal
+PRE_EXIT rate
+< 5% of CSPs reach PRE_EXIT per cycle
+If > 5%: upstream loops (SYS-01, SYS-02, SYS-03) are failing to produce recovery. Fix upstream, not exit.
+Late recovery rate (4a)
+Track but no target
+If high: E03 may be too short (CSPs recover, just slowly). If zero: E03 is calibrated correctly.
+B1 completion rate
+Track
+If B1 assessments pile up without resolution: Exit OS capacity or decision logic needs review.
+LOOP-SYS-04 is a system success indicator when it is rarely triggered. If PRE_EXIT rate is high, the fix is not in Exit OS — it is in upstream visibility and consequence loops.
+
+§3. Level B — Integrity Workflows (Non-Pull)
+LOOP-FPV-01: Integrity Detection → Investigation → Resolution
+Attribute
+Specification
+Loop ID
+LOOP-FPV-01
+Loop Name
+Integrity Detection → Investigation → Resolution
+Loop Type
+Non-pull integrity workflow. Binary. No self-correction window.
+Visibility path
+N/A — FPV bypasses P15. No visibility-before-consequence. Integrity violations are events, not patterns.
+Pull Ratio
+N/A — does not apply. FPV false positive rate is the health metric.
+Purpose
+Detect integrity violations. Investigate. Resolve (clear, suspend, terminate). Recover financial losses via NETBOX_DEPOSIT or WALLET.
+Step
+OS Responsible
+Action
+Interface
+1. Detection
+Telemetry / Audit / Support OS
+FPV event detected: device anomaly, fraud signal, field audit finding, verified customer complaint.
+Event → Enforcement OS
+2. Immediate flag
+Enforcement OS
+Enters ENF_STATE_FPV_FLAGGED. Emits ENFORCE_TRIGGER_FPV with damage classification payload (fpv_type, recovery_source, severity, estimated_amount). P15 bypassed.
+Event Bus (immediate) → Compensation OS
+3. Financial hold
+Compensation OS
+Receives FPV trigger. Applies financial hold per recovery_source: NETBOX_DEPOSIT for DEVICE_DAMAGE, WALLET for all others.
+Compensation rule engine
+4. Investigation
+Internal (Calibration: manual verification; Autonomous: evidence-based auto-resolution)
+Investigation within E04 window.
+Internal process
+5a. Violation confirmed
+Enforcement OS
+Escalates: FPV_FLAGGED → SUSPENDED or TERMINATED per severity. Emits ENFORCE_TRIGGER_SUSPENSION or ENFORCE_TRIGGER_TERMINATION.
+Event Bus → Allocation, Compensation, Exit, Asset Recovery
+5b. False positive
+Enforcement OS
+FPV_FLAGGED → FPV_CLEAR. Emits ENFORCE_TRIGGER_FPV_CLEARED.
+Event Bus → Compensation OS (release hold)
+6. Financial recovery
+Compensation OS (if active CSP) or Exit OS (if exiting)
+Deduction from NETBOX_DEPOSIT or WALLET per damage type. If exiting: included in B2 settlement.
+Compensation/Exit rule engine
+7. Asset recovery (if terminated)
+Asset Recovery OS
+NetBox retrieval initiated.
+Asset Recovery OS
+Workflow Health Metric
+Target
+Failure Signal
+FPV false positive rate
+< 20%
+If > 20%: detection criteria are too loose. Review telemetry anomaly thresholds, audit methodology.
+Investigation resolution time
+≤ E04
+If > E04: investigation capacity insufficient. E05 auto-escalation fires.
+Financial recovery rate
+> 80% of quantifiable damages recovered
+If < 80%: deposit amounts are insufficient, or wallet balances are too low at time of violation.
+Downstream precedence compliance
+100%
+If integrity suspension active: verify routing = 0 (not taper), payout freeze (not pause). INV-ENF-09.
+LOOP-FPV-01 is NOT a pull loop. Do not measure Pull Ratio here. Do not attempt to add a 'self-correction window' for integrity violations. Integrity is binary: investigate, confirm or clear, act. The system does not give CSPs a chance to undo fraud.
+
+§4. Loop Wiring Verification
+For each canonical loop, verify both paths are wired. This is the Loop Completeness Gate.
+Loop ID
+Visibility Path
+Wired?
+Consequence Path
+Wired?
+Pull Ratio Measurable?
+LOOP-SYS-01Visibility → Self-Correction
+Quality metric publish → Data Access OS → Dashboard → CSP sees value + threshold + trend
+✓ Wired(Quality OS §5, Implementation Blueprint §B2)
+P15 expires → Trigger emitted → Enforcement receives
+✓ Wired(Quality OS §6, Enforcement OS §8.1)
+✓ Yes(Loop Metrics Service counts: trigger cancelled = pull path; trigger emitted = consequence path)
+LOOP-SYS-02Enforcement → Routing → Recovery
+CSP sees RESTRICTED posture on dashboard (via Data Access OS)
+✓ Wired(Enforcement OS §11.1)
+ENFORCE_TRIGGER_RESTRICTION → Allocation OS → routing taper
+⚠ Pending(Allocation OS not yet drafted)
+✓ Yes(consequence-to-recovery rate)
+LOOP-SYS-03Enforcement → Compensation → Recovery
+CSP sees RESTRICTED posture + bonus status on dashboard
+✓ Wired(Enforcement OS §11.1)
+ENFORCE_TRIGGER_RESTRICTION → Compensation OS → bonus pause
+⚠ Pending(Compensation OS not yet drafted)
+✓ Yes(bonus-driven recovery rate)
+LOOP-SYS-04Enforcement → Pre-Exit → Exit
+PRE_EXIT is internal. Exit OS owns communication.
+⚠ Pending(Exit OS not yet drafted)
+ENFORCE_TRIGGER_PRE_EXIT → Exit OS → B1 assessment
+⚠ Pending(Exit OS not yet drafted)
+✓ Yes(PRE_EXIT rate, late recovery rate)
+LOOP-FPV-01Integrity Workflow
+N/A (P15 bypass, no visibility window)
+N/A
+ENFORCE_TRIGGER_FPV → Compensation (hold) → Suspension/Termination
+⚠ Partially(Enforcement wired; Compensation/Exit pending)
+N/A(FPV false positive rate instead)
+Wave 1 Completeness Gate: ALL canonical loops must show '✓ Wired' in both visibility and consequence columns before Wave 1 exits calibration. Pending items are resolved when Compensation, Allocation, and Exit OSes lock.
+
+§5. Cross-OS Wiring Map
+Which OS publishes truth, determines posture, executes consequences, and where recovery enters.
+Loop Function
+LOOP-SYS-01
+LOOP-SYS-02
+LOOP-SYS-03
+LOOP-SYS-04
+LOOP-FPV-01
+Publishes truth
+Quality OS
+Quality OS
+Quality OS
+Quality OS
+Telemetry / Audit
+Determines posture
+N/A (pull path)
+Enforcement OS
+Enforcement OS
+Enforcement OS
+Enforcement OS
+Executes consequence
+N/A (no consequence)
+Allocation OS
+Compensation OS
+Exit OS
+Compensation + Allocation + Exit
+CSP responds to
+Dashboard visibility
+Routing taper (fewer connections)
+Bonus pause (less income)
+Exit assessment (participation at risk)
+Suspension (operations halted)
+Recovery enters at
+Quality OS (metrics improve)
+Quality OS → Enforcement auto-clear → Allocation restore
+Quality OS → Enforcement auto-clear → Compensation resume
+Quality OS → Enforcement auto-clear → Exit: B1 closed as viable
+Enforcement: reinstatement (if suspension lifted)
+Recovery guard
+None
+Routing freeze during RECOVERY (PDM v1.2)
+Bonus pause persists during RECOVERY
+B1 continues during RECOVERY
+N/A (binary resolution)
+
+§6. Loop Interaction Risks
+Known risks where loops interact in ways that could create drift or unintended outcomes.
+Risk ID
+Interaction
+Risk
+Mitigation
+Monitored By
+LIR-01
+LOOP-SYS-02 + LOOP-SYS-03 parallel fire
+Routing taper + bonus pause simultaneously may be too punitive for marginal CSPs, causing exit spiral instead of recovery.
+Monitor consequence-to-recovery rate. If < 50%, review whether both consequences firing simultaneously is too harsh. Consider Allocation taper curve adjustment first.
+Recovery completion rateOscillation rate
+LIR-02
+LOOP-SYS-02 routing taper + P18 installation sample
+Routing taper reduces installations → may drop below P18 → IQ evaluation suspends → recovery harder to demonstrate for Installation Quality.
+Routing freeze during RECOVERY prevents further taper. P18 suspension is correct behavior (low signal = suspended evaluation, not punished). Documented in Parameter Dependency Map v1.2.
+P18 suspension frequencyRecovery completion rate for IQ domain
+LIR-03
+LOOP-SYS-01 failure cascades to LOOP-SYS-02/03
+If Pull Ratio is low (visibility failing), more CSPs enter RESTRICTED, which floods enforcement and consequence loops. Root cause is visibility, but symptoms appear as enforcement overload.
+Monitor Pull Ratio (LOOP-SYS-01) as leading indicator. If Pull Ratio drops, fix dashboard/enablement BEFORE reviewing enforcement calibration.
+Pull RatioEnforcement frequency
+LIR-04
+LOOP-FPV-01 + LOOP-SYS-02 stacking
+CSP may be simultaneously RESTRICTED (performance) and FPV_FLAGGED (integrity). Consequences could stack punitively.
+INV-ENF-09: integrity supersedes performance. Downstream precedence (§7.1): SUSPENSION overrides RESTRICTION. No redundant stacking.
+Downstream precedence compliance
+LIR-05
+LOOP-SYS-04 B1 during RECOVERY
+B1 continues during RECOVERY. CSP may recover to COMPLIANT, closing B1. But if RECOVERY is slow, B1 may conclude 'not viable' before recovery completes.
+B1 assessment window (Exit OS parameter) should span multiple recovery windows. Exit B1 must NOT conclude faster than Quality recovery window (P10/P11). Documented in Parameter Dependency Map v1.2.
+Late recovery rate (LOOP-SYS-04 step 4a)
+
+§7. Parameterization Dependencies
+Before parameterizing Quality OS and Enforcement OS, these loop-level constraints must hold.
+Parameter
+Loop Constraint
+Verification
+P01 (Evaluation Window)
+Must provide enough signal for LOOP-SYS-01 visibility to be actionable. If P01 is too long, CSP sees stale data. If too short, noise dominates.
+Ops input pending
+P15 (Visibility Delay)
+LOOP-SYS-01 self-correction window. Must be long enough for CSP to see dashboard and act. Must be short enough that consequence delivery is timely.
+Ops input pending
+P17-SS / P17-SR / P17-IQ (Chronic At Risk)
+Must prevent LOOP-SYS-01 permanent limbo. P17 windows feed into LOOP-SYS-02/03 when chronic mediocrity triggers NON_COMPLIANT. Domain-specific per signal density.
+Calibration: set initial values, observe oscillation rate
+P18 (Installation Sample Minimum)
+Guards LOOP-SYS-02 against recovery starvation (LIR-02). If P18 too high, most IQ evaluations suspend. If too low, statistical noise.
+Calibration: observe IQ evaluation suspension frequency
+E02 (Restriction Entry)
+LOOP-SYS-02/03 activation speed. Too fast = consequence fires before behavior change is possible. Too slow = sustained NON_COMPLIANT without consequence.
+Calibration: observe consequence-to-recovery rate
+E03 (Pre-Exit Entry)
+LOOP-SYS-04 trigger speed. Too fast = CSPs exit who could have recovered. Too slow = non-viable CSPs remain indefinitely.
+Calibration: observe PRE_EXIT rate and late recovery rate
+Parameterization Rule: No parameter may be set without understanding which loop it affects and what the loop health metric target is. Parameters are not isolated numbers — they are loop tuning knobs.
+
+§8. Update Protocol
+Trigger
+Action
+New OS locks (Compensation, Allocation, Exit)
+Update §4 Loop Wiring Verification: change ⚠ Pending to ✓ Wired for the relevant consequence paths. Add any new loop interaction risks to §6.
+New loop identified
+Add to §2 (if cross-OS canonical loop) or §3 (if integrity workflow). Run Loop Completeness Gate.
+Loop health metric breaches threshold
+Document in §6 as new interaction risk. Reference GER entry in Execution Risk Register if applicable.
+Parameter change affects loop timing
+Update §7 parameterization dependencies. Cross-reference Parameter Dependency Map.
+Wave lock
+Run Loop Completeness Gate: ALL canonical loops must be fully wired. No ⚠ Pending allowed at Wave lock.
+
+Document Certification
+Feedback Loop Register v1.0.
+Check
+Status
+Canonical system loops registered (Level A)
+✓ (4 loops: SYS-01 through SYS-04)
+Integrity workflows registered (Level B)
+✓ (1 workflow: FPV-01)
+Each loop has visibility path + consequence path
+✓
+Wiring verification table complete
+✓ (✓ for Quality/Enforcement paths; ⚠ for pending OSes)
+Cross-OS wiring map complete
+✓ (truth, posture, consequence, recovery per loop)
+Loop interaction risks documented
+✓ (5 risks: LIR-01 through LIR-05)
+Pull Ratio applicability declared per loop
+✓ (SYS-01 through SYS-04: yes. FPV-01: N/A)
+Parameterization dependencies mapped
+✓ (P01, P15, P17, P18, E02, E03)
+FPV explicitly marked non-pull
+✓
+Update protocol defined
+✓
+This register is structurally complete for Quality OS v1.5 + Enforcement & FPV OS v1.4. Wiring verification will update as Compensation, Allocation, and Exit OSes lock. Loop Completeness Gate runs at Wave 1 lock.

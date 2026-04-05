@@ -1,0 +1,136 @@
+Wiom Preamble
+
+Democratizing Dreams—₹10 at a Time
+
+1. Why Wiom Exists
+
+Everyone dreams big. Some want their kids to study well. Some want to learn a skill. Some want to build something of their own.
+
+But a dream without information is like a seed without sunlight. And for most people in Bharat, the information they need is locked—behind expensive data plans, daily limits, and unaffordable bundled content.
+
+Wiom exists to democratize dreams—by making life-changing information affordable and accessible to all.
+
+We believe that anyone with ₹10 in their pocket should be able to access what they need to move one step closer to their dream.
+
+By 2030, Wiom will help 50 crore Indians access information they need—anytime, anywhere, in bite-sized formats they can afford.
+
+2. Where We Are Today
+
+Today, Wiom is focused on the first and most critical unlock:
+
+Affordable, unlimited internet access—₹10 at a time.
+
+This is the foundation. Without access, there is no information.
+
+We've built a platform that connects users to unused internet capacity, enabling them to:
+
+● Use the internet when they want
+● Pay only for what they use
+● Avoid large upfront costs or lock-in plans
+
+Wiom is already helping lakhs of users browse, learn, and stream on-demand, without financial stress.
+
+3. Where We're Going Next
+
+Tomorrow, Wiom will also become the curator of affordable, relevant information—education, entertainment, opportunities.
+
+Think ₹1 to read a school chapter. ₹5 to watch a movie. ₹10 to learn a new skill.
+
+Wiom's future = Internet + Curation + Personalization
+
+But the principle remains the same:
+
+Every ₹10 must move someone closer to their dream.
+
+4. Model Truths – What Must Always Be True
+
+These are the foundational assumptions of Wiom. All strategy, product design, and execution must stay true to these unless explicitly revised:
+
+Platform Truths
+● Wiom is platform-first. We connect supply to demand. We don't own the infra.
+● Neutrality is sacred. We do not bias toward any supplier. Hygiene standards only.
+● We scale through open protocols, not custom integrations. Wiom grows by creating plug-and-play layers that any partner can adopt. No special versions, no one-off setups. We build universal APIs and standards that let others plug into us freely — and us into them.
+
+Product Truths
+● Pay-as-you-go is core. No bundles. No hidden costs. Just what the user needs.
+● Unlimited when needed, sachet when preferred. Flexibility is the user's right.
+● Curation will become default. We are building for a future where users consume content, not just data.
+● Unbundling is our design principle. Every service Wiom offers — internet, OTT, education, content — must function independently. No user should be forced to buy something they don't need. Plans are modular, experiences are flexible, and bundles are opt-in, never default.
+
+Financial Truths
+● Low ARPU × High Volume = Scalable Profitability.
+● Routers are capex. ROCE matters. Short payback cycles, high usage density.
+
+Operational Truths
+● Automate everything. No process is sacred unless it scales. AI is default.
+● Build for Self-service. 90%+ of user and partner interactions must be DIY. Human touch only for exceptions. We build tools that eliminate dependency.
+
+Bharat Truths
+● We build for middle India. Simplicity, flexibility, language, and pricing must all feel local.
+
+5. How We Decide – The ₹10 Filter
+
+When making any decision, ask:
+
+1. Will this ultimately help someone with ₹10 take one step toward their aspiration?
+2. Does it stay true to the model truths above?
+3. Can it scale across 100+ towns with minimal customization?
+
+You may also apply the 5-fold Wiom Test:
+
+● Dream Test – Does it help someone fulfill their dream for ₹10 or less?
+● Scale Test – Can this work for 50 crore users?
+● Platform Test – Does it strengthen the bridge without making us owners?
+● Bharat Test – Does it work for middle India, not just metros?
+● Automation Test – Can this be automated or made AI-first?
+
+6. What Requires Founder Sign-Off
+
+Model truths cannot change without a fundamental reset. These truths are the backbone of Wiom's platform and strategy. Any change to them requires:
+
+● Founder approval
+● Organisational alignment and retraining
+● Resetting parts of the product, partnerships, or positioning
+
+If your proposal challenges any model truth, escalate immediately.
+
+7. Where You Can Innovate Freely
+
+Innovation is not only allowed—it's expected. Within the model truths, teams can and should:
+
+1. Simplify partner onboarding
+2. Build retention flows
+3. Try new content formats or plan configurations
+
+8. The Ultimate Litmus Test
+
+"Would this help a person with ₹10 unlock access to something that moves their life forward?"
+
+If yes, you're building Wiom.
+If not, pause and ask why.
+
+Closing Thought
+
+At Wiom, we are not just building a platform—we are building a movement. A ₹10 dream gateway that empowers millions to rise, learn, play, build, and grow. As we scale, let us remember: every line of code, every partner we onboard, every user touchpoint is a step toward unlocking someone's dream.
+
+Our Daily Mantra
+
+Today, did I make it easier for someone to chase their dreams? Did I remove a barrier, reduce a cost, or create a bridge? Am I building for 50 crore dreamers—or just for myself?
+
+Wiom is Forever. Dreams are Universal.
+
+At Wiom, we are not just building a platform—we are building a movement. A ₹10 dream gateway that empowers millions to rise, learn, play, build, and grow. As we scale, let us remember: every line of code, every partner we onboard, every user touchpoint is a step toward unlocking someone's dream.
+
+Stay bold. Stay frugal. Stay true to the ₹10 promise.
+
+Important: Context
+
+As a growing startup, Wiom is constantly learning, experimenting, and adapting.
+
+There may be moments when the founders or teams pilot ideas that stretch or temporarily bypass the model truths — for example, bundling a product, offering a partner-specific incentive, or testing a new monetization stream.
+
+These are exceptions — not new rules.
+
+They serve short-term learnings, market entry tactics, or transitional goals.
+
+Unless formally adopted and organization-wide realigned, such pilots do not alter Wiom's foundational model truths. Our core model is built for the long term. Pilots test the edges, but the center must hold.

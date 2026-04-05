@@ -1,0 +1,517 @@
+# Wiom System Architecture Reference v1.1
+
+**Status:** LOCKED — Foundational Reference Document
+**Date:** March 3, 2026
+**Supersedes:** v1.0 (March 2, 2026)
+**Purpose:** Single authoritative map of system structure, execution pathways, meaning governance, and routing rules for all proposed changes. Every OS, execution system, product surface, and strategic function must be placeable within this architecture. If it cannot be placed, it does not belong.
+
+---
+
+## §1 First Principle
+
+**Wiom is a state-driven system.**
+
+Identity defines what exists. Governance defines what is allowed. OS define state and signals. Execution consumes signals to act. Meaning translates truth for humans. Strategy chooses priorities within constraints.
+
+The system has three structural components, not a linear stack:
+
+1. **Authority Stack (vertical)** — Identity → Primitives → Governance → OS → Modules. Defines *what is allowed*.
+2. **Execution Pathways (horizontal)** — The lifecycle pathways through which connections, CSPs, and assets move. Defines *what happens*.
+3. **Meaning Overlay (parallel)** — PCA, Message Blocks, MDG. Translates structural truth into canonical human language at every touchpoint where a human encounters the system.
+
+These are orthogonal. The Authority Stack constrains all pathways. Execution Pathways consume OS signals to produce action. Meaning wraps every human touchpoint across all pathways simultaneously.
+
+**Strategy** is not a layer. It is a cross-cutting decision function that chooses priorities among execution pathways, subject to Authority Stack constraints. Strategy cannot override invariants, structural gates, or authority definitions. Strategy can only choose where to deploy capacity, which pathways to prioritize, how fast to recruit, and what experiments to run in the execution surface.
+
+**One-line lock:** *"OS don't run execution. OS define state machines, signals, and rules. Execution nodes — people, apps, automation — consume those rules based on current state. Execution = f(state, event)."*
+
+---
+
+## §2 Component Definitions
+
+### 2.1 Authority Stack (Vertical Axis)
+
+The Authority Stack defines structural truth in a strict hierarchy. Each level constrains everything below it. No downstream layer may redefine upstream authority. Feedback flows upward only as signals through defined contracts.
+
+#### Level 0 — Identity (Ontology)
+
+Defines what exists inside the system. Answers: Who are the actors? What are the units? What do words mean?
+
+**Locked identity principles:**
+- CSP = Connection Service Provider (execution agent, not user)
+- Connection = atomic economic unit (not customer, not lead)
+- Customer = system-owned lifecycle (not CSP-owned)
+- Stock = active connection base (stable income unit)
+- Flow = new connection allocation via routing (not guaranteed)
+- Growth = sustained increase in exposure (routing-enabled, reversible)
+- Income = Stock × Rate + excellence bonus
+- Exit = valid system outcome (easier than violation)
+- Demand = system-led (not supply-led, not negotiated)
+
+Identity does not enforce behavior. It shapes structure and meaning. If structure contradicts identity, structure must change.
+
+#### Level 1 — Primitives (Structural Invariants)
+
+Non-negotiable constraints that govern all structural design. Not aspirations, not KPIs, not policies. If any OS, incentive, routing rule, or governance logic contradicts a primitive, that logic must change.
+
+**11 Canonical Primitives (P1–P11):**
+
+| Code | Primitive | Locked Meaning |
+|---|---|---|
+| P1 | System-Led Demand | Demand originates and allocates only through system logic |
+| P2 | Customer Ownership Centralized | Customer lifecycle belongs to Wiom |
+| P3 | Pricing Authority Centralized | Pricing and offers are system-defined only |
+| P4 | Risk Centralization | Demand, pricing, payment risk absorbed by system |
+| P5 | Quality-Gated Growth | Exposure increases only via sustained performance |
+| P6 | Pattern-Based Enforcement | Consequences respond to patterns, not single events |
+| P7 | No Territory Entitlement | No geographic ownership; only exposure rights |
+| P8 | Role-Appropriate Visibility | Information visible but non-gameable |
+| P9 | Feedback Without Bargaining | Feedback informs evolution, not negotiation |
+| P10 | Exit Easier Than Violation | Participation is voluntary and dignified |
+| P11 | Replaceability | No CSP becomes structurally irreplaceable |
+
+**CSP-Derived Constraints (pre-primitive gate):**
+- Functional: F1 Income Predictability, F2 Allocation Fairness, F3 Execution Control, F4 Transparency
+- Economic: E1 No Retroactive Changes, E2 No Discretionary Deductions, E3 No Invisible Starvation
+- Stability: S1 No Multi-Lever Punishment, S2 No Territory Entitlement, S3 Exit Is Valid
+
+**Binary rule:** If any proposed structural change violates a primitive or constraint, the proposal is invalid.
+
+#### Level 2 — Governance (Authority Rules)
+
+Defines integrity boundaries, participation eligibility, authority delegation, and consequence types.
+
+**Contains:**
+- Governance Canon — master authority framework
+- System Fundamentals — foundational operating rules
+- Master Agreement — CSP participation contract
+- System Parameter Registry (SPR v1.1) — all parameters (P1–P73+), binding rules, versioning, tier classification
+
+Governance constrains OS design. No OS may contradict governance. If repeated human intervention is required, the system is incomplete.
+
+#### Level 3 — OS Universe (State Machines + Signals)
+
+Operating systems implement primitives as operational governance. Each OS answers one structural question with binding authority. Each OS produces system-verifiable truth — deterministic, logged, contestable.
+
+**OS do not run execution.** OS define state machines, signals, and rules. Execution nodes consume those rules.
+
+| OS | Structural Question | Wave | Status |
+|---|---|---|---|
+| Quality OS v1.6 | What is this CSP's service quality state? | 1 | ✅ Locked |
+| Enforcement & FPV OS v1.4 | What structural consequences has this CSP triggered? | 1 | ✅ Locked |
+| Compensation OS v1.5 | What does this CSP earn and why? | 1 | ✅ Locked |
+| Payment & Settlement OS v1.3 | What money moves and when? | 1 | ✅ Locked |
+| Asset Custody OS v1.3 | Who holds what system asset and in what state? | 1 | ✅ Locked |
+| Exit OS v1.5 | How does a CSP leave the system safely? | 1 | ✅ Locked |
+| Demand & Allocation OS v1.1 | Who serves this connection and why? | 2 | ✅ Locked |
+| Capacity & Coverage OS v1.0 | Where can we serve, who is eligible, how much? | 2 | ✅ Locked |
+| Customer Lifecycle OS | What is a connection's canonical state and events? | 2 | 🔲 Pending |
+
+CL OS is limited to connection object lifecycle authority — canonical states, events, transitions, payload schemas, and allocation/exit/compensation triggers. It does not govern CRM logic, funnel stages, messaging, or growth optimization.
+| Data Access & Dashboard OS | What does each role see and how? | 2 | 🔲 Pending |
+
+Each OS follows OSTF (13-section format): Objective, Scope, Primitives, States & Transitions, Parameters, Dependencies, Interface Contract, Invariants, Trade-offs, Assumptions, Feedback Loops, Failure Modes, Version History.
+
+No OS overrides another. Each reads signals from upstream and writes signals downstream. If upstream signal is unavailable, degraded mode applies — never estimation.
+
+#### Level 4 — Modules (Execution Units Inside OS)
+
+Inside each OS live modules — specific logic components that implement OS rules:
+- Routing logic (inside D&A OS)
+- Bonus tiers (inside Compensation OS)
+- Uptime evaluation (inside Quality OS)
+- Idle carry logic (inside Asset Custody OS)
+- Cap calibration (inside Capacity OS)
+
+**No module exists outside an OS.** If a module cannot be placed inside an existing OS, either it belongs in execution (not structural) or a new OS is needed.
+
+---
+
+### 2.2 Execution Pathways (Horizontal Axis)
+
+Execution pathways describe *what happens* as connections, CSPs, and assets move through the system. Multiple OS govern different segments of each pathway. Execution nodes (people, apps, automation) consume OS signals and act on current state.
+
+**Core principle:** Execution = f(state, event). Not manual SOP. Not improvised procedure. The OS defines the state machine; execution surfaces enforce it. Code is the compilation of OS state machines into deterministic enforcement on product surfaces.
+
+**Examples of how OS governance maps to execution:**
+- CSP in INELIGIBLE_EXIT → D&A OS produces no new assignments
+- Customer connection in REALLOCATION_PENDING → CL OS triggers communication pathway
+- NetBox in IDLE state → Custody OS emits accrual units
+- CSP in RESTRICTED → Enforcement OS modifies allowed actions
+
+#### Pathway Categories (Generic — to be specified when CL OS locks)
+
+The system has multiple execution pathways that span the connection lifecycle. These are named generically here; precise state definitions and transition rules will be locked by Customer Lifecycle OS.
+
+| Pathway | What Happens | Primary OS Governance | Execution Surfaces |
+|---|---|---|---|
+| **Demand Generation** | Customer becomes aware, considers, requests connection | Pre-structural (feeds into CL OS) | Customer App, marketing channels, funnel operations |
+| **Connection Assignment** | Request enters routing, CSP selected, assignment made | D&A OS (allocation truth) | System automation, CSP App (acceptance) |
+| **Installation & Activation** | Physical install, device deployment, service activation | D&A OS (assignment), Custody OS (device), CL OS (state transition) | Field operations, Technician App |
+| **Active Service** | Ongoing service delivery, quality measurement, recharge cycles | Quality OS (SLA), Compensation OS (earnings), CL OS (connection state) | Customer App, CSP Dashboard |
+| **Support & Resolution** | Issue identification, ticket handling, resolution | Quality OS (SLA impact), CL OS (state may change) | Support systems, Ops Dashboard |
+| **Recharge & Monetization** | Customer recharges, plan management, payment processing | Payment OS (settlement), CL OS (connection state), Compensation OS (stock × rate) | Customer App, payment systems |
+| **Reassignment** | Connection moves from one CSP to another due to structural trigger | D&A OS (reallocation), Exit OS or Enforcement OS (trigger), Capacity OS (zone eligibility) | System automation, CSP notification |
+| **CSP Lifecycle** | Onboarding, ramp, steady state, quality changes, exit | Quality OS, Enforcement OS, Capacity OS, Exit OS, Compensation OS | CSP App, Ops Dashboard |
+| **Asset Lifecycle** | Device deployment, custody, maintenance, recovery | Asset Custody OS | Field operations, Technician App |
+| **Exit** | CSP exits system, connections reassigned, assets recovered, settlement | Exit OS (orchestrator), D&A OS (reallocation), Custody OS (recovery), Compensation OS (settlement) | CSP App, Ops Dashboard, field operations |
+
+**Key insight:** No single OS governs an entire pathway. Pathways cut across OS boundaries. The OS registry (§5) shows which OS owns which structural question; the pathway map shows which questions arise at each stage.
+
+**What pathways do NOT do:**
+- Pathways do not define structural states (OS do)
+- Pathways do not create new signals (OS do)
+- Pathways do not override governance (Authority Stack does)
+- Pathways describe the *shape* of execution; OS define the *rules* of execution
+
+---
+
+### 2.3 Meaning Overlay (Parallel)
+
+Meaning is not a layer "after" OS or "before" execution. Meaning is a translation overlay that sits parallel to the entire system, wrapping every human touchpoint.
+
+**What it does:**
+- Takes structural truth as input
+- Outputs canonical language
+- Cannot create new meaning that contradicts structure
+- If meaning contradicts structure, structure prevails
+
+**Contains:**
+
+| Component | Function | Governs |
+|---|---|---|
+| **PCA (Positioning & Communication Architecture)** | Canonical framing for every structural concept | How the system is described to any audience |
+| **Message Blocks** | Pre-approved, versioned communication units tied to system states and transitions | What specific messages say |
+| **MDG (Message Deployment Guide)** | Rules for when and how message blocks are deployed across channels | When and where messages appear |
+| **Language Discipline** | Canonical vocabulary | "Connection" not "lead." "Routing" not "targets." "System consequence" not "penalty." "Exposure" not "guaranteed installs." |
+
+**Where Meaning touches the system:**
+- CSP Dashboard (product surface) → Meaning governs how exposure band is described
+- Customer notification (execution) → Meaning governs what the recharge reminder says
+- Ops script (execution) → Meaning governs how support agent explains a reassignment
+- CSP onboarding (execution) → Meaning governs how the system is positioned
+- Marketing (execution) → Meaning governs category language ("Recharge-wala Ghar ka Net")
+
+PCA/MDG are governance against narrative drift. They ensure no CSP, customer, or team member ever hears improvised or inconsistent communication about system behavior.
+
+---
+
+### 2.4 Strategy (Cross-Cutting Decision Function)
+
+Strategy is not a layer in the hierarchy. It is a decision function that cuts horizontally across execution pathways, constrained by the vertical Authority Stack.
+
+**Strategy can:**
+- Choose which geographies to launch in and when (market entry)
+- Decide which CSPs to recruit, where, how many (CSP recruitment)
+- Prioritize which zones to invest in (commercial prioritization)
+- Set pricing tier strategy (within L0 P3 authority)
+- Decide partnership approach (ISP agreements, infrastructure deals)
+- Allocate investment (capex, hiring, technology bets)
+- Choose which execution experiments to run (A/B tests, growth programs)
+- Define category positioning ("Recharge-wala Ghar ka Net")
+
+**Strategy cannot:**
+- Override invariants (P1–P11) or structural gates
+- Directly modify OS parameters (SPR amendment process required)
+- Define zones (Capacity OS does)
+- Authorize CSPs (Capacity OS does)
+- Alter allocation logic (D&A OS does)
+- Set operational prices outside L0 authority
+- Create structural states or transitions
+- Expedite structural changes outside OS amendment process. Strategy may propose structural changes but must follow OS amendment process. There is no fast-track override path.
+
+**How strategy interacts with the system:**
+Strategy surfaces needs ("we need more CSPs in Zone X") → OS surfaces truth ("SUPPLY_PRESSURE = CRITICAL") → Strategy decides response ("recruit 3 CSPs in Zone X") → OS governs execution ("new CSPs enter at P65 initial cap, ELIGIBLE_BASELINE ramp"). Strategy never directly modifies OS state.
+
+---
+
+### 2.5 Execution & Product Surfaces (Non-Constitutional Operations)
+
+Execution surfaces are where OS signals are consumed and action happens. They include product interfaces, operational processes, and automation systems. They are the outermost ring — they implement the system but do not define it.
+
+| Surface Category | Examples | Consumes From | Does NOT Do |
+|---|---|---|---|
+| **Product Surfaces (User-Facing)** | Customer App, CSP Dashboard, Ops Dashboard, Management Dashboard, Technician App | OS signals (rendered using Meaning frames) | Create system rules, display untraced information |
+| **CRM Logic** | Customer touchpoints, support tickets, communication sequences | Connection state, allocation state, CSP assignment | Define connection states or alter allocation |
+| **Funnel Operations** | Customer acquisition from awareness → connection request | None directly from OS (pre-structural) | Create structural events; feeds demand into CL OS |
+| **Field Operations** | Installations, maintenance, device logistics | Allocation state, custody state, zone definitions | Override allocation decisions or custody rules |
+| **Growth Programs** | Referrals, recharge promotions, activation campaigns | Connection state, zone capacity signals | Alter routing, allocation, or capacity caps |
+| **Retention Operations** | Churn prediction, win-back campaigns, usage nudges | Connection state, recharge behavior | Create structural consequences or alter SLA state |
+| **Monetization Experiments** | A/B pricing tests, plan structure experiments | Pricing authority (P3 — system-defined) | Set prices outside L0 authority |
+| **Internal Ops Tooling** | Ops dashboards, escalation workflows, manual review queues | Dashboard OS signals, allocation state | Manually override allocation, quality, or enforcement |
+| **Customer Messaging** | Notifications, recharge reminders, updates | Connection state, CSP assignment | Define message content (Meaning overlay does) |
+| **CSP Communication** | Operational notifications, dashboard alerts | Exposure state, quality state, compensation signals | Alter exposure, quality, or compensation logic |
+
+**Authority:** Operational only. Execution surfaces consume structural truth — they never define it. If an execution system needs a new signal or state, it must request it from the relevant OS through formal amendment.
+
+**Change tempo:** Fast. No OS unlock needed. But every execution surface must declare which OS signals it consumes and must not create implicit dependencies.
+
+**Product Surface Visibility Rule (P8):** Each actor sees enough to self-correct, not enough to game. CSPs see exposure band, not routing algorithm. Customers see connection state, not CSP selection logic. Ops sees system health, not parameter tuning knobs.
+
+| Product Surface | Actor | Shows | Captures |
+|---|---|---|---|
+| Customer App | Customer | Recharge options, usage, plan status, connection state, support | Recharge events, connection requests, tickets, reschedules |
+| CSP Dashboard | CSP | Exposure band, connection stock, quality state, earnings, tasks | Acceptance actions, install confirmations, support responses |
+| Ops Dashboard | Internal ops | Zone health, allocation metrics, quality distributions, escalations | Review decisions (review only — not override) |
+| Management Dashboard | Leadership | Zone economics, growth, system health, financials | No direct system actions. Read-only analytics. |
+| Technician App | Technician | Install details, device info, task queue | Install completion, device deployment confirmation |
+
+---
+
+## §3 The System Matrix
+
+The complete Wiom system can be understood as Authority Stack (vertical) × Execution Pathways (horizontal), with Meaning as a parallel overlay and Strategy as a cross-cutting decision function.
+
+### 3.1 How to Read the Matrix
+
+**Vertical axis (Authority Stack):** Read top-down. Each level constrains everything below. Identity → Primitives → Governance → OS → Modules. This answers: *What is allowed?*
+
+**Horizontal axis (Execution Pathways):** Read left-to-right through a connection's lifecycle. Demand Generation → Assignment → Install → Active Service → Support → Recharge → Reassignment → Exit. This answers: *What happens?*
+
+**Overlay (Meaning):** Sits parallel to the entire matrix. Wherever a human encounters the system — any cell in the matrix — Meaning governs how structural truth is communicated. This answers: *What do humans hear?*
+
+**Cross-cut (Strategy):** Cuts horizontally across pathways. Chooses which pathways to prioritize, which zones to enter, how fast to scale. Constrained by vertical axis. This answers: *Where do we focus?*
+
+### 3.2 OS × Pathway Governance Map
+
+Each OS governs specific segments of the execution pathways. No single OS governs an entire pathway.
+
+| OS | Demand Gen | Assignment | Install | Active Service | Support | Recharge | Reassignment | Exit |
+|---|---|---|---|---|---|---|---|---|
+| **CL OS** (pending) | Event entry | State: REQUESTED | State: ACTIVATING | State: ACTIVE | State may change | State: ACTIVE/PAUSED | State: REALLOC | State: DEACTIVATED |
+| **D&A OS** | — | CSP selection, routing | Assignment persistence | — | — | — | Reallocation protocol | Connections rerouted |
+| **Quality OS** | — | Exposure band input | — | SLA measurement | SLA impact | — | Quality trigger | — |
+| **Enforcement OS** | — | Eligibility gate | — | Consequence triggers | — | — | Enforcement trigger | — |
+| **Compensation OS** | — | — | — | Stock × Rate calc | — | Revenue recognition | Stock change | Settlement |
+| **Payment OS** | — | — | — | — | — | Payment processing | — | Final settlement |
+| **Capacity OS** | — | Zone eligibility, P46 cap | — | — | — | — | Zone revalidation | COVERAGE_STATE |
+| **Custody OS** | — | — | Device deployment | Custody state | — | — | — | Asset recovery |
+| **Exit OS** | — | — | — | — | — | — | Trigger source | Orchestrator (S0–S6) |
+
+*Note: CL OS row is provisional. Precise state names and transition points will be defined when CL OS is drafted and locked.*
+
+### 3.3 Matrix Interaction Rules
+
+| Rule | What It Means |
+|---|---|
+| **Vertical constrains horizontal** | Authority Stack rules apply at every point in every pathway. A pathway cannot bypass a primitive. |
+| **Horizontal cannot modify vertical** | Execution pathways consume OS signals. They never define states, create transitions, or override governance. |
+| **Meaning wraps every human cell** | Wherever a human actor encounters the system (any intersection of pathway × authority level), Meaning governs communication. |
+| **Strategy selects across horizontal** | Strategy chooses which pathways to invest in, which zones to prioritize. It cannot alter the vertical constraints that govern those pathways. |
+| **OS governance spans multiple pathways** | Quality OS governs active service, support, and reassignment. D&A OS governs assignment, reassignment, and exit reallocation. No OS is confined to one pathway. |
+| **Pathways span multiple OS** | The install pathway involves D&A OS (assignment), Custody OS (device), and CL OS (state transition). No pathway is governed by a single OS. |
+
+---
+
+## §4 Boundary Test
+
+When proposing any change to the Wiom system, the proposer must answer:
+
+**Axis determination:**
+
+1. **Does it change structural state authority?** (state definitions, transitions, signals, invariants) → **Authority Stack change.** Requires OS amendment via OSTF, consultant review, founder lock.
+2. **Does it change the meaning of structural truth?** (how states are described to humans) → **Meaning Overlay change.** Requires PCA review, consistency check against OS definitions.
+3. **Does it decide priorities among pathways?** (where to focus, what to invest in, which zones to enter) → **Strategy decision.** No formal process, but cannot override Authority Stack.
+4. **Does it execute actions based on current state?** (consuming signals, running operations, building features) → **Execution Surface change.** Fast iteration, no OS unlock. Must declare consumed signals.
+
+**Depth determination (if Authority Stack):**
+
+5. **Does it change what exists or what words mean?** → **Identity change.** Constitutional amendment. Near-permanent.
+6. **Does it violate a primitive or constraint?** → **Invalid proposal.** Primitives do not change to accommodate proposals.
+7. **Does it change authority rules or parameter governance?** → **Governance change.** Founder decision.
+8. **Does it change OS state machines, signals, or rules?** → **OS amendment.** Version bump, OSTF, lock process.
+
+**Cross-check:**
+
+9. **Does it create cross-axis dependency?** (execution surface depending on OS signal not yet defined, or strategy decision requiring structural change) → Document explicitly. Route to appropriate axis.
+
+**Without these answers, the proposal is incomplete.**
+
+---
+
+## §5 OS Registry
+
+### Wave 1 — Governance Spine (All Locked)
+
+| OS | Version | Key Signal | Primary Consumers |
+|---|---|---|---|
+| Quality OS | v1.6 | SLA_STATE per CSP | D&A OS, Enforcement OS, Capacity OS |
+| Enforcement & FPV OS | v1.4 | ENFORCEMENT_STATE per CSP | D&A OS, Exit OS |
+| Compensation OS | v1.5 | COMPENSATION_CALC per CSP | Payment OS, Dashboard OS |
+| Payment & Settlement OS | v1.3 | SETTLEMENT_STATE per CSP | CSP (via Dashboard) |
+| Asset Custody OS | v1.3 | DEVICE_CUSTODY_STATE per device | D&A OS, Exit OS |
+| Exit OS | v1.5 | EXIT_STATE per CSP (S0–S6) | D&A OS, Capacity OS, Compensation OS |
+
+### Wave 2 — Levers & Lifecycle
+
+| OS | Version | Key Signal | Primary Consumers |
+|---|---|---|---|
+| Demand & Allocation OS | v1.1 | ALLOCATION_STATE per connection | Exit OS, Compensation OS, Capacity OS |
+| Capacity & Coverage OS | v1.0 | ZONE_DEFINITION, P46, COVERAGE_STATE | D&A OS, Exit OS |
+| Customer Lifecycle OS | Pending | CONNECTION_STATE, lifecycle events | D&A OS, Compensation OS |
+| Data Access & Dashboard OS | Pending | Role-filtered views | All actors (CSP, Ops, Management) |
+
+### Governance Infrastructure
+
+| Component | Version | Role |
+|---|---|---|
+| SPR (System Parameter Registry) | v1.1 | Governs all parameters (P1–P73+). Binding, versioning, tier classification. |
+| OSTF (OS Template Format) | v1.0 | 13-section standard for all OS documents. |
+
+---
+
+## §6 Cross-OS Signal Flow
+
+### Signal Registry
+
+| Signal | Producer | Consumer(s) | Purpose |
+|---|---|---|---|
+| SLA_STATE | Quality OS | D&A OS, Capacity OS, Enforcement OS | Quality truth |
+| ENFORCEMENT_STATE | Enforcement OS | D&A OS, Exit OS | Suspension/restriction truth |
+| EXIT_STATE | Exit OS | D&A OS, Capacity OS, Compensation OS | Exit lifecycle truth |
+| ALLOCATION_STATE | D&A OS | Exit OS, Compensation OS, CL OS | "Who serves" truth |
+| ALLOC_STOCK_CHANGE | D&A OS | Compensation OS | Income recalculation trigger |
+| P46 (dynamic cap) | Capacity OS | D&A OS | Capacity truth per CSP per zone |
+| ZONE_DEFINITION | Capacity OS | D&A OS | Geographic truth |
+| COVERAGE_STATE | Capacity OS | Exit OS | Alternate availability truth |
+| ZONE_SUPPLY_PRESSURE | Capacity OS | Strategy (via Dashboard) | Scarcity signal |
+| ZONE_REDUNDANCY_PRESSURE | D&A OS | Capacity OS | Dominance risk signal |
+| CONNECTION_STATE | CL OS (pending) | D&A OS, Compensation OS | Lifecycle event truth |
+
+### Signal Rules
+
+- All signals are system-verifiable. No narrative, no intent.
+- Signal consumers must treat signals as authoritative (no local re-derivation).
+- If a signal source is unavailable, degraded mode applies — not estimation.
+- Signals flow between OS (horizontal within Authority Stack). They also flow downward to execution surfaces. They never flow upward from execution to OS.
+
+---
+
+## §7 Where Does X Live?
+
+Quick-reference routing table. Use the boundary test (§4) for ambiguous cases.
+
+### Authority Stack (Structural)
+
+| Function | Component | Rationale |
+|---|---|---|
+| Connection state machine | OS (Customer Lifecycle OS) | Structural state authority |
+| Routing algorithm | OS (D&A OS) | Allocation truth |
+| Zone definitions | OS (Capacity OS) | Geographic truth |
+| Cap calibration (P46) | OS (Capacity OS) | Capacity truth |
+| SLA evaluation | OS (Quality OS) | Quality truth |
+| CSP suspension | OS (Enforcement OS) | Consequence truth |
+| Compensation formula | OS (Compensation OS) | Economic truth |
+| Exit orchestration | OS (Exit OS) | Exit lifecycle truth |
+| Device custody rules | OS (Asset Custody OS) | Asset state truth |
+| Payment settlement | OS (Payment OS) | Financial truth |
+| Parameter governance | Governance (SPR) | All parameters registered and versioned |
+
+### Meaning Overlay
+
+| Function | Component | Rationale |
+|---|---|---|
+| CSP positioning language | PCA | Canonical framing of CSP identity |
+| Connection-base narrative | PCA | How "stock" and "income" are explained |
+| Notification copy | Message Blocks | Pre-approved, versioned, tied to OS states |
+| Channel deployment rules | MDG | When and where messages appear |
+| Vocabulary enforcement | Language Discipline | "Connection" not "lead" across all surfaces |
+
+### Execution Surfaces
+
+| Function | Category | Rationale |
+|---|---|---|
+| Recharge reminders | Customer Messaging | Behavioral. Consumes connection state from CL OS. |
+| Push notifications | Customer Messaging | Behavioral. Uses Meaning overlay message blocks. |
+| CSP onboarding flow | Field Operations | Operational. Feeds into OS eligibility. |
+| Support tickets | CRM Logic | Operational. May generate OS events. |
+| Referral programs | Growth Programs | Behavioral. Does not alter allocation. |
+| Churn prediction | Retention Operations | Analytical. No structural consequence. |
+| Win-back campaigns | Retention Operations | Behavioral. May generate connection request → CL OS. |
+| A/B pricing tests | Monetization Experiments | Experimental. Within L0 P3 authority boundary. |
+| Funnel optimization | Funnel Operations | Behavioral. Pre-structural (before connection request). |
+| CRM workflows | CRM Logic | Operational. Consumes OS states. |
+| Ops escalation workflows | Internal Ops Tooling | Operational. Review only, not override. |
+| Customer app UX | Product Surface | Display + capture. Traces to OS signals + Meaning frames. |
+| CSP dashboard UX | Product Surface | Display. P8 visibility rules apply. |
+| Ops dashboard UX | Product Surface | Display + review (not override). |
+| Technician app UX | Product Surface | Task display + completion capture. |
+
+### Strategy Decisions
+
+| Function | Rationale |
+|---|---|
+| Market entry (geography, timing) | Directional. Consumes supply signals. Does not define zones. |
+| CSP recruitment | Directional. Leads to OS onboarding. Does not authorize CSPs. |
+| Zone expansion decisions | Directional. Capacity OS creates zones. |
+| Pricing tier strategy | Directional. L0 P3 governs operational authority. |
+| Investment allocation | Directional. No OS impact. |
+| Partnership strategy | Directional. Does not create zone eligibility. |
+| Category positioning | Directional + Meaning. Uses Identity layer. Does not alter it. |
+
+---
+
+## §8 Amendment Rules
+
+### This Document
+
+Changes only when:
+- A new structural component is introduced (new axis, new overlay)
+- OS Universe changes (new OS added, OS retired, scope significantly altered)
+- Matrix interaction rules change
+- Execution pathways are formally specified (post-CL OS lock)
+
+Routine OS updates (version bumps, parameter changes) do NOT require modification.
+
+### By Component
+
+| Component | Change Requires | Tempo |
+|---|---|---|
+| **Identity (L0)** | Founder decision. Constitutional amendment. Version bump. | Near-permanent |
+| **Primitives (L0)** | Cannot be violated. Changes require extraordinary founder decision. | Near-permanent |
+| **Governance (L0)** | Founder decision. SPR amendment for parameters. | Slow |
+| **OS (Authority Stack)** | OSTF format. Consultant review. Version bump. Founder lock. | Versioned |
+| **Meaning Overlay** | PCA review. Consistency check against OS definitions. | Moderate |
+| **Execution Surfaces** | Declare consumed OS signals. No OS unlock needed. | Fast |
+| **Strategy** | No formal process. If strategy requires structural change, route to OS amendment. | Continuous |
+| **Product Surfaces** | Traceability check (OS signal + Meaning frame). P8 compliance for CSP-facing. | Fast |
+
+---
+
+## §9 Pending Items
+
+| Item | Dependency | Impact |
+|---|---|---|
+| Execution pathway specification | CL OS lock | §2.2 pathway table becomes precise with state names and transition points |
+| §3.2 OS × Pathway map | CL OS lock | CL OS row becomes authoritative |
+| Dashboard OS specification | Dashboard OS draft | §2.5 product surface governance becomes precise |
+| Full cross-OS contract index | All Wave 2 locks | Deferred to Architecture Bible (v2.0 — post all waves) |
+| Detailed Meaning Architecture | PCA/MDG formalization | Deferred to Architecture Bible |
+| Feedback loop verification | All OS locked | Deferred to Architecture Bible |
+
+---
+
+## §10 Version History
+
+| Version | Date | Change | Author |
+|---|---|---|---|
+| v1.0 | 2026-03-02 | Initial architecture reference. Linear 6-layer model (L0–L5). | Satyam + Claude |
+| v1.1 | 2026-03-03 | Restructured to two-axis + overlay model. Authority Stack (vertical) × Execution Pathways (horizontal) + Meaning Overlay (parallel) + Strategy (cross-cutting). Added system matrix (§3), OS × Pathway governance map, refined boundary test, pending items. Five precision fixes: feedback-realistic upward flow language, CL OS scope boundary, code-as-compilation sentence, strategy no-fast-track rule, renamed Execution & Product Surfaces. | Satyam + Claude |
+
+---
+
+## Lock Status
+
+**✅ This document is LOCKED (v1.1).** It is the foundational reference for all Wiom system design. Execution pathways (§2.2, §3.2) will be updated when CL OS locks — this is a scheduled update, not an amendment. All other amendments require founder decision with version bump.
+
+---
+
+## Closure
+
+Wiom is a state-driven system.
+
+Identity defines what exists. Governance defines what is allowed. OS define state and signals. Execution consumes signals to act. Meaning translates truth for humans. Strategy chooses priorities within constraints.
+
+OS don't run execution. OS define state machines, signals, and rules. Execution nodes — people, apps, automation — consume those rules based on current state.
+
+If coherence breaks, scale breaks.

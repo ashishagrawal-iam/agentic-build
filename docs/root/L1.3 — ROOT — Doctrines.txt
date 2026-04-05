@@ -1,0 +1,78 @@
+Wiom Flywheel Execution Doctrine
+
+A system to Start, Accelerate, and Align the Flywheel for 50 Crore Dreams
+
+Layer 1: The Engine Must Catch → Make it Start
+Layer 2: The Engine Must Accelerate → Make it Move with Velocity
+● Sub-layer: Speed
+● Sub-layer: Direction
+
+For the Flywheel to Start Spinning
+
+"The engine must catch."
+
+1. Partners must make money
+→ Transparent, usage-linked earnings (₹/GB or ₹/User)
+
+2. Product Portfolio must align with consumer needs and their cash flow
+→ Truly pay-as-you-go: ₹10 plans, flexible durations, ₹5 content
+
+3. Router Tech / NSM Stack must enable superior connectivity
+→ Instant provisioning, low downtime, strong uptime, accurate tracking
+
+4. Router (assets) Monetization System must maximize ROCE
+→ No idle routers; each must generate revenue via direct or roaming usage
+
+5. Service Experience Must Exceed Category Expectations
+→ Customer NPS, Smooth onboarding, rapid resolution, complaint-linked rewards
+
+6. Quality of Service Must Be Consistent, Measurable, and Partner-Neutral
+→ Emphasizes system-enforced consistency across partners, powered by NSM and Wiom OS
+
+7. Personalisation Engine Must Drive Matchmaking
+→ Smart routing of demand to supply and curated offers to users
+→ Drives higher partner ROI and increases user retention through relevance
+
+For the Flywheel to Spin Faster
+
+"The system must accelerate — with control." It should have both speed and direction.
+
+For speed:
+
+1. User Experience Must Be Self-Serve and Zero-Touch
+Every user — customer or partner — must be able to complete key actions without human help; self-serve isn't a feature, it's the foundation of scale.
+
+2. Scale Must Be Designed, Not Assumed
+→ Achieving 50 crore dreams means growing both deeper (density) and wider (territories)
+→ Critical mass per geography + rapid zone expansion = flywheel scale
+→ Every team must ask: "How does my function scale 10x, not 10%?"
+
+3. Core Operations must be fully automated & scalable
+→ Run on systems, AI not people — fully automated, invisible
+
+4. Economic Architecture Must Generate Compounding Returns
+→ Wiom's model must be lightweight, infra-free, and variable-cost driven
+→ Economic efficiency isn't an outcome — it's a design principle
+→ Growth must be margin-accretive, not burn-fueled
+
+5. Talent Efficiency Must Rise
+→ Output per FTE matters; lean teams, sharp execution
+
+6. Quality Control System must ensure consistent outcomes
+→ Reliable experiences for users & partners
+→ SOPs, SLAs, and monitoring systems must minimize variation and dependency
+
+For Direction:
+
+"All parts must move in harmony."
+
+1. Common Purpose = 50 Crore Dreams
+→ Customer, Partner, and Ecosystem must hear and act on the same aspiration
+→ Communication = aspiration + affordability + trust
+
+2. Solutions Must Be User-Centric and Data Informed
+→ Designed with empathy, first-principles, action bias, and continuous learning
+→ Every team must ask: "What's the user's pain? What's my response?"
+
+Customer Service = How problems are handled when they occur (human + system response)
+Quality of Service = How consistently and reliably the service performs (speed, uptime, partner behavior, etc.)

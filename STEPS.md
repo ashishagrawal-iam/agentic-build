@@ -184,3 +184,32 @@ Exit OS doesn't answer any of the 5 CSP questions directly. It is the upstream t
 **Rule learned:** Before asking any design question, exhaust input documents first. Only Step 5 questions (truly unresolvable from inputs) should reach the founder.
 
 **Skill file:** `skills/skill-007-dq-precheck.md`
+
+---
+
+## Step 8: Conformance Review v1 (2026-04-05)
+
+**What was done:**
+1. Ran conformance review across all 7 steps
+2. Checked internal consistency (cross-references, counts, enum matching within files)
+3. Checked input/output consistency (every claim traced back to OS source via grep)
+4. Produced consolidated report: `docs/review/conformance-review-v1.md`
+
+**Results:** 4 issues, 3 minors across 7 steps.
+
+| ID | Severity | Step | Finding |
+|----|----------|------|---------|
+| CR-03 | ISSUE | 4 | 5 of 8 wallet ledger entry type names inferred from Appendix B descriptions, not explicit OS enum values |
+| CR-04 | ISSUE | 6 | Same as CR-03 propagated into surface contract JSON + labels + invariants |
+| CR-05 | ISSUE | 6 | 2 of 3 withdrawal failure reason values derived from descriptive text, not explicit OS enums |
+| CR-07 | ISSUE | 7 | DQ-03 resolution cites Module §2.3 but actual authority is Payment OS visibility rules |
+| CR-01 | MINOR | 1 | README total file count stale (138 vs actual 140) |
+| CR-02 | MINOR | 3 | Agent instructions missing §5.2 (SHOWS vs OWNS) mapping |
+| CR-06 | MINOR | 6 | STEPS.md Step 6 claims "73 keys" but actual is ~64 after Step 7 removal |
+
+**Root cause:** Payment OS Appendix B uses descriptive names for economic events, not formal entry type enums. Module and contract derived enum names from descriptions — reasonable but technically violates "never invent" rule.
+
+**Recommendation:** CR-03/04/05 require confirmation with backend build spec author or explicit PENDING_CONFIRMATION flag. CR-07 requires citation fix. Minors fix when convenient.
+
+**Output:** `docs/review/conformance-review-v1.md`
+**Skill file:** `skills/skill-008-conformance-review.md`

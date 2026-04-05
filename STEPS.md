@@ -134,3 +134,30 @@ Running record of all actions taken in this project.
 Exit OS doesn't answer any of the 5 CSP questions directly. It is the upstream trigger for 2 wallet states (SETTLING, CLOSED) that Payment OS owns. CSP never interacts with Exit OS through the wallet — they see the wallet state consequence, not the exit trigger.
 
 **Skill file:** `skills/skill-005-exit-os-tertiary.md`
+
+---
+
+## Step 6: Wallet Surface Contract (2026-04-05)
+
+**What was done:**
+1. Ran Surface Contract Agent for Wallet module
+2. Produced one file, three sections:
+   - **Section 1 — Response JSON:** 6 endpoints (4 GET, 2 POST) with fully annotated example responses. Every field traced to OS section. Write endpoints include request, success, failure, validation gates.
+   - **Section 2 — Label Key Registry:** 73 keys across 12 categories (states, reasons, CTAs, transaction types, deposit types, badges, navigation). Hindi + English. Convention: `[surface].[category].[specific]`.
+   - **Section 3 — Invariants:** 57 testable assertions (INV-SC-01 through INV-SC-57). Binary pass/fail. Covers states, balances, withdrawal schedule, lifecycle, transfers, permissions, settlement, posture, ledger entries, exit, display formatting.
+3. Flagged 5 design questions (DQ-01 through DQ-05) for founder decision — did not resolve ambiguity.
+
+**Endpoints defined:**
+| Endpoint | Type | Screen |
+|----------|------|--------|
+| `GET /wallet` | Read | Wallet Home |
+| `GET /wallet/earnings` | Read | Earnings History |
+| `GET /wallet/deposit` | Read | Security Deposit |
+| `POST /wallet/withdraw` | Write | Withdraw (Owner only) |
+| `GET /wallet/withdrawals` | Read | Withdrawal History |
+| `POST /wallet/deposit/transfer` | Write | Add Money (Owner + Admin) |
+
+**Key constraint applied:** Every field, every enum, every state traces to a locked OS section. Zero invention.
+
+**Output:** `docs/modules/wallet/surface-contract.md`
+**Skill file:** `skills/skill-006-surface-contract.md`

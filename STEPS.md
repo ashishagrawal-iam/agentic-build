@@ -161,3 +161,26 @@ Exit OS doesn't answer any of the 5 CSP questions directly. It is the upstream t
 
 **Output:** `docs/modules/wallet/surface-contract.md`
 **Skill file:** `skills/skill-006-surface-contract.md`
+
+---
+
+## Step 7: DQ Pre-Check Rule + Surface Contract Fix (2026-04-05)
+
+**What was done:**
+1. Received founder feedback: 4 of 5 design questions (DQ-01/02/03/05) were answerable from existing input documents. Only DQ-04 was a real question.
+2. Resolved DQ-01/02 from Module Template §7 (Non-Scope) — home shows totals only, line items in earnings.
+3. Resolved DQ-03 from Module Template §2.3 (What OS does NOT do) — `cashStatus` is internal, CSP sees `reserveBadge` only. Removed from deposit response.
+4. Resolved DQ-05 from Module Template §2.2 — P175 is a runtime parameter, contract defines field shape not config values.
+5. Kept DQ-04 as resolved by founder: no entryType filter in v1, group by cycle.
+6. Added **5-step DQ pre-check rule** to agent instructions (v1.1→v1.2):
+   - Step 1: Check Module §7 (Non-Scope)
+   - Step 2: Check Module §2.3 (OS does NOT do)
+   - Step 3: Check Module §2.2 (Truth types)
+   - Step 4: Is it about parameter value (not shape)?
+   - Step 5: None apply → real question, ask founder
+7. Saved DQ pre-check as feedback memory for all future conversations.
+8. Updated surface-contract.md: resolved DQs with source citations, removed cashStatus from deposit response, removed deposit cash status label keys.
+
+**Rule learned:** Before asking any design question, exhaust input documents first. Only Step 5 questions (truly unresolvable from inputs) should reach the founder.
+
+**Skill file:** `skills/skill-007-dq-precheck.md`

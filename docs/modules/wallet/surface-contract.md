@@ -109,6 +109,7 @@ Returns wallet ledger entries grouped by settlement cycle.
 ```jsonc
 // GET /wallet/earnings?cycle=current | GET /wallet/earnings?from=2026-03-01&to=2026-03-31
 // Auth: Owner OR Admin (both can view — Constitution §3)
+// No entryType filter in v1. Grouped by cycle. (DQ-04 resolved: founder decision 2026-04-05)
 {
   "cycle": {
     "id": "SC-2026-W14-A",             // settlement cycle ID
@@ -212,7 +213,7 @@ Returns deposit pool balance and deposit ledger entries.
       "timestamp": "2026-01-15T10:00:00+05:30",
       "netboxId": null,                 // nullable. Present for device-specific entries (DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY).
       "conditionRef": null,             // nullable. Present for DAMAGE_CLAIM, LOSS_RECOVERY. [PS §7.2 payload]
-      "cashStatus": "SETTLED",          // enum: "PENDING_SETTLEMENT" | "SETTLED". [PS §7.2 payload]
+      // cashStatus: INTERNAL ONLY — not exposed to CSP per Module §2.3. CSP sees reserveBadge (PROVISIONAL/COMMITTED).
       "runningBalance": 20000,          // paise. Balance after this entry.
       "correctionRef": null             // nullable. References correction if this is an adjustment. [PS §7.2 payload]
     },
@@ -224,7 +225,7 @@ Returns deposit pool balance and deposit ledger entries.
       "timestamp": "2026-03-20T16:45:00+05:30",
       "netboxId": "NB-0012",
       "conditionRef": "COND-20260320-001",  // references Asset Custody OS condition classification
-      "cashStatus": "SETTLED",
+      // cashStatus: INTERNAL ONLY — not exposed to CSP.
       "runningBalance": 18000,
       "correctionRef": null
     }
@@ -521,12 +522,9 @@ Every key the server may return and frontend may render. Hindi + English. No key
 | `wallet.label.nextWithdrawalDay` | Next Withdrawal Day | अगला निकासी दिन |
 | `wallet.label.remainingToday` | Remaining Today | आज बाकी |
 
-## 2.12 Deposit Cash Status Labels (Payment OS §7.2)
+## 2.12 Deposit Cash Status Labels
 
-| Key | English | Hindi |
-|-----|---------|-------|
-| `deposit.cashStatus.pendingSettlement` | Pending | लंबित |
-| `deposit.cashStatus.settled` | Settled | निपटाया |
+**REMOVED** — `cashStatus` is internal-only per Module §2.3. Not exposed to CSP. CSP sees `reserveBadge` (PROVISIONAL/COMMITTED) on settlement, not per-deposit-entry cash status.
 
 ---
 
@@ -650,18 +648,25 @@ One-line testable assertions. Binary pass/fail.
 
 ---
 
-## DESIGN QUESTIONS (Flagged for Founder Decision)
+## DESIGN QUESTIONS
 
-| ID | Question | Context |
-|---|---|---|
-| DQ-01 | Should `GET /wallet` include settlement line-item breakdown or just total? | PS Appendix A: L1 = total, L2 = line items. Recommend total on home, line items in `/wallet/earnings`. |
-| DQ-02 | Should `pendingLiability` show type breakdown on home screen? | PS §5.2 lists types (carry fee overflow, damage excess). Recommend total on home, breakdown in drill-down. |
-| DQ-03 | Should deposit `cashStatus` (`PENDING_SETTLEMENT` / `SETTLED`) be visible to CSP or internal-only? | PS §7.2 includes it in payload. CSP may find it confusing. Flag for decision. |
-| DQ-04 | Should `GET /wallet/earnings` support filtering by `entryType`? | Not in OS spec. Useful for CSP to see "only bonus credits" or "only carry fees". Flag for decision. |
-| DQ-05 | What are the exact P175 withdrawal days (e.g., Mon+Thu, Tue+Fri)? | PS §5.1 says "twice-weekly, fixed days" but does not specify which days. Required for label key and schedule display. |
+### Resolved from existing documents
+
+| ID | Question | Resolved from | Answer |
+|---|---|---|---|
+| DQ-01 | Settlement line-item breakdown on home? | Module Template §7 (Non-Scope): "Does not show settlement line items on Home" | **No.** Total on `/wallet` home. Line items in `/wallet/earnings` only. |
+| DQ-02 | Liability type breakdown on home? | Module Template §7 (Non-Scope): same boundary | **No.** Total `pendingLiability` on home. Type breakdown in earnings drill-down only. |
+| DQ-03 | Deposit `cashStatus` visible to CSP? | Module Template §2.3: internal processing states not exposed to CSP | **No.** CSP sees `reserveBadge` (PROVISIONAL/COMMITTED) only. `cashStatus` is internal. Remove from deposit response or mark internal-only. |
+| DQ-05 | Exact P175 withdrawal days? | Module Template §2.2: P175 is a parameter, not a fixed value. Contract defines field shape, not config values. | **Not a contract question.** Contract defines `isWithdrawalDay` (boolean) + `nextWithdrawalDay` (date). Actual days are runtime config. Example values used. |
+
+### Open (requires founder decision)
+
+| ID | Question | Context | Decision |
+|---|---|---|---|
+| DQ-04 | Should `GET /wallet/earnings` support filtering by `entryType`? | Not in any OS spec or module template. Product decision. | **No filter in v1. Group by cycle.** (Founder decision: 2026-04-05) |
 
 ---
 
 *Wallet Surface Contract v1.0 | April 5, 2026*
 *Source: Payment OS v1.8, Compensation OS v1.9, Asset Custody OS v1.5, Exit OS v1.7, Constitution v2.1 §3*
-*53 invariants. 5 design questions flagged. Every field traces to OS.*
+*57 invariants. 4 DQs resolved from existing docs. 1 DQ resolved by founder. Every field traces to OS.*

@@ -81,11 +81,42 @@
 7. If a Tertiary OS triggers state changes in the Primary OS, verify the OS Index lists that downstream trigger. Update OS Index if the cross-reference is missing.
 8. Tertiary OS state triggers must appear in at minimum 3 places: §2.4 events, §3.2 state→action mapping (trigger chain), §5.1 upstream consequences
 
+## DESIGN QUESTION PRE-CHECK (Mandatory)
+
+Before surfacing any design question to the founder, run these steps in order against your input documents. If any step resolves the question, state the answer with source reference and proceed. Do not ask.
+
+```
+Step 1: Is the answer in Module Template §7 (Non-Scope)?
+        → If yes, the template already excluded it. Don't ask.
+
+Step 2: Is the answer in Module Template §2.3 (What OS does NOT do)?
+        → If yes, it's explicitly out of scope. Don't ask.
+
+Step 3: Is the answer in Module Template §2.2 (Truth types)?
+        → If yes, the field definition tells you. Don't ask.
+
+Step 4: Is this about a specific parameter VALUE (not shape)?
+        → Contract defines shapes and types, not config values.
+          Use example values. Don't ask.
+
+Step 5: None of the above apply?
+        → This is a REAL design question. Ask it.
+```
+
+**Only Step 5 questions should reach the founder.**
+
+When resolving a DQ from Steps 1-4, document it as:
+```
+| DQ-XX | [question] | Resolved from [source §X] | [answer] |
+```
+
 ## OUTPUT
 
 Filled module template saved to: `/docs/modules/{screen-name}/module-design.md`
+Surface contract saved to: `/docs/modules/{screen-name}/surface-contract.md`
 
 ---
 
-*Module Template Agent Instructions v1.1 | April 5, 2026*
+*Module Template Agent Instructions v1.2 | April 5, 2026*
+*v1.1→v1.2: Added DQ pre-check rule (5-step). Only Step 5 questions reach founder.*
 *v1.0→v1.1: Added Tertiary OS classification, OS Index cross-reference update rule, 3-place minimum for tertiary triggers*

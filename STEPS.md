@@ -262,3 +262,24 @@ Phase 5 instructions referenced WRITE_OFF as a type to render. Agent didn't cros
 
 **Output:** `docs/modules/wallet/surface-contract.md` (v1.2)
 **Skill file:** `skills/skill-010-os-authority-fix.md`
+
+---
+
+## Step 11: Surface Contract Agent Instructions (2026-04-05)
+
+**What was done:**
+1. Identified gap: Module Template Agent had persistent instructions file. Surface Contract Agent didn't — instructions were conversation-only.
+2. Created `docs/reference/SURFACE_CONTRACT_AGENT_INSTRUCTIONS.md` incorporating:
+   - Original 3-section process (Response JSON, Label Key Registry, Invariants)
+   - All 8 hard rules (including OS-over-founder, PENDING_CONFIRMATION)
+   - Amount formatting rules (GET=display, POST=paise, Error=paise)
+   - DQ pre-check (5-step)
+   - Conformance self-check (9-point checklist)
+   - Lessons learned table from v1.0→v1.2
+3. Copied to `~/Documents/Surface_Contract_Agent_Instructions.md`
+
+**Why this matters:** Without persistent instructions, the 14 rules learned across 10 steps would be lost when this conversation ends. The file makes the process repeatable for any future module's surface contract.
+
+**Output:** `docs/reference/SURFACE_CONTRACT_AGENT_INSTRUCTIONS.md`
+**Also at:** `~/Documents/Surface_Contract_Agent_Instructions.md`
+**Skill file:** `skills/skill-011-surface-contract-instructions.md`

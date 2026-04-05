@@ -1,9 +1,10 @@
 # Surface Contract Agent — Operating Instructions
 
 **Status:** ACTIVE
-**Version:** v1.0
+**Version:** v1.3
 **Created:** 2026-04-05
-**Purpose:** Given a filled Module Template + relevant OS docs, produce one file with three sections: Response JSON, Label Key Registry, Invariants.
+**Updated:** 2026-04-05
+**Purpose:** Given a filled Module Template + relevant OS docs, produce one file with four sections: Response JSON, Label Key Registry, Invariants, Behavioral Assertions.
 
 ---
 
@@ -19,7 +20,7 @@
 ## OUTPUT
 
 One file: `docs/modules/{screen-name}/surface-contract.md`
-Three sections. Nothing else.
+Four sections. Nothing else.
 
 ---
 
@@ -116,6 +117,131 @@ Derive testable assertions from OS states, transitions, rules, and permissions.
 
 ---
 
+## SECTION 4 — BEHAVIORAL ASSERTIONS
+
+Derive expected user behavior for every active state. This section is COMPILED from the filled Module Template — it does not introduce new logic.
+
+### Source Mapping
+
+| Module Template section | Feeds which §4 field |
+|---|---|
+| §1 Objective (system objective) | System intent |
+| §3.2 State → Action mapping | Expected behavior |
+| §3.3 State → Consequence mapping | Failure signals + Structural consequence |
+| §3.4 Deadline visibility | Time constraint |
+| §3.5 No-action states | Passive behavioral assertions |
+| §6 Failure modes | Failure signal taxonomy |
+| §8 Success criteria (user criteria) | Acceptance test |
+
+### Process
+
+1. Read Module Template §3.2 (State → Action). For EVERY state that has a CSP action:
+   a. Write one behavioral assertion block (format below)
+   b. Derive system intent from §1 objective
+   c. Derive expected behavior from §3.2 allowed action
+   d. Derive time constraint from §3.4 deadline visibility
+   e. Derive failure signals from §3.3 consequence + §6 failure modes
+   f. Derive structural consequence from §3.3 consequence (what system does when CSP doesn't act — strictly from template, no invented mechanics)
+
+2. Read Module Template §3.5 (No-action states). For EVERY passive state:
+   a. Write a passive behavioral assertion block
+   b. Expected behavior = "glance, understand, move on"
+   c. Failure = CSP tries to act, or CSP doesn't understand state
+
+3. For terminal/departing states:
+   a. Expected behavior = "see confirmation, card exits"
+   b. Time constraint = display duration (server-configured)
+
+### Assertion Block Format
+
+For each active state:
+
+```
+State: [exact OS state enum]
+
+System intent:
+  [What the system wants to happen. From Module Template §1.]
+
+Expected behavior:
+  [What CSP should do. From Module Template §3.2.]
+
+Time constraint:
+  [How fast. From Module Template §3.4. Use specific duration, not "quickly."]
+
+Allowed deviations:
+  [Valid alternate paths that are NOT failures. If none, say "None."]
+  [RULE: Allowed deviations must be explicitly supported by Module Template §3.2 or §3.5 state-action mapping. No inferred alternate paths. If not in the template, it is not an allowed deviation.]
+
+Failure signals:
+  [Observable proof behavior was wrong. From Module Template §3.3 + §6.]
+  - [signal 1] → [failure type: DELAY / CONFUSION / INACTION / GAMING / AVOIDANCE]
+  - [signal 2] → [failure type]
+
+Structural consequence:
+  [What the system does when CSP doesn't act. Strictly from Module Template §3.3. No invented mechanics.]
+
+Acceptance test:
+  [Binary pass/fail. From Module Template §8 user criteria, made specific to this state.]
+```
+
+For each passive state:
+
+```
+State: [exact OS state enum]
+
+System intent:
+  [Awareness. CSP should know this state exists but cannot act.]
+
+Expected behavior:
+  Glance, understand "[what CSP should understand]", move on.
+
+Time constraint:
+  Comprehension ≤ [N] seconds.
+
+Failure signals:
+  - CSP taps where CTA would be → CONFUSION (card not communicating passivity)
+  - CSP contacts support → reason line unclear
+```
+
+For each terminal state:
+
+```
+State: [exact OS state enum]
+
+System intent:
+  Confirmation. Task is complete. Card exits feed.
+
+Expected behavior:
+  CSP sees confirmation, card exits after [N] seconds.
+
+Time constraint:
+  Display duration: [dismiss_after_seconds] (server-configured).
+```
+
+### Determinism Test (Run After All Assertions Written)
+
+For every active state, answer:
+
+> "Is there exactly ONE correct outcome?"
+
+| Answer | Status | Action |
+|---|---|---|
+| Strictly yes (one action, one outcome) | ✅ Deterministic | No further work |
+| One intent, multiple valid paths | ⚠️ Semi-deterministic | Specify primary path + allowed deviations. Design must prioritize primary (above fold). Alternate path below (exception link). |
+| Multiple valid outcomes | ❌ Non-deterministic | Flag for founder. Module may need redesign. System should not present ambiguous choices. |
+
+If ANY state is ❌ non-deterministic → do not proceed to Visual Spec. Resolve in Module Template first.
+
+### What §4 Does NOT Contain
+
+- No visual specification (that's the Visual Spec's job)
+- No copy/labels (that's §2)
+- No data fields (that's §1)
+- No new logic not derivable from the Module Template
+- No measurement infrastructure (that's post-deployment instrumentation)
+
+---
+
 ## HARD RULES
 
 1. This contract is the **ONLY document** both backend and UX build against.
@@ -123,9 +249,10 @@ Derive testable assertions from OS states, transitions, rules, and permissions.
 3. If it IS in this contract, both sides MUST support it.
 4. Every field traces to OS. No invention.
 5. Every state uses OS enum value. No renaming.
-6. **OS is authoritative over all other inputs — including founder instructions.** If a correction contradicts the OS, follow the OS and flag the discrepancy. Re-verify ALL behavioral claims in corrections against OS.
+6. **OS is authoritative for compilation.** If any founder correction contradicts OS, flag as BLOCKED_CONFLICT. Do not silently override OS. Do not silently ignore founder correction. Both are surfaced. Founder resolves by updating OS or confirming override with documented rationale.
 7. Flag anything ambiguous — do not resolve ambiguity, surface it for founder decision.
 8. When an entry type or enum is referenced but absent from the OS's exhaustive table, flag as **PENDING_CONFIRMATION**. Do not invent. Do not silently map to existing type.
+9. **§4 Behavioral Assertions are compiled from the Module Template, not invented.** If a behavioral assertion cannot be traced to a specific Module Template section, it does not belong in the contract.
 
 ---
 
@@ -170,6 +297,8 @@ Run before submitting any contract version:
 | **Invariant coverage** | Every state, every gate, every permission has at least one invariant. |
 | **Missing enum detection** | Any type referenced in instructions but absent from OS exhaustive table → PENDING_CONFIRMATION. |
 | **Constitution completeness** | Scanned ALL Constitution sections for relevance, not just §3. |
+| **§4 source traceability** | Every behavioral assertion traces to a specific Module Template section. No invented assertions. |
+| **§4 determinism test** | Every active state has exactly one correct outcome or is flagged semi-deterministic with primary path specified. |
 
 ---
 
@@ -182,10 +311,12 @@ Run before submitting any contract version:
 | v1.0 | compensationPosture on /wallet | Placement check: does it serve this screen's decision? |
 | v1.0 | depositPool on /wallet | Same — wallet home is "withdraw or not", deposit doesn't serve that |
 | v1.0 | 4 of 5 DQs answerable from inputs | Run 5-step DQ pre-check before asking founder |
-| v1.1 | HOLD described as allowing withdrawal | OS > founder. Re-verify ALL behavioral claims in corrections. |
+| v1.1 | HOLD described as allowing withdrawal | Flag as BLOCKED_CONFLICT. Re-verify ALL behavioral claims in corrections against OS. |
 | v1.2 | WRITE_OFF entry type missing from OS | If not in OS enum table, flag PENDING_CONFIRMATION |
 
 ---
 
-*Surface Contract Agent Instructions v1.0 | April 5, 2026*
-*Derived from: Wallet Surface Contract v1.0→v1.2 execution + 10 skills learned*
+*Surface Contract Agent Instructions v1.3 | April 5, 2026*
+*v1.2 → v1.3 changes: (1) Hard Rule 6 rewritten — OS authoritative for compilation, founder conflicts flagged as BLOCKED_CONFLICT, not silently resolved. (2) "System response" + "Design implication" removed from §4 assertion block, replaced with "Structural consequence" — prevents agent inventing mechanics. Design implication belongs to UX Agent. (3) Allowed deviations tightened — must be explicitly in Module Template §3.2/§3.5, no inferred paths.*
+*v1.1 → v1.2 changes: Removed UX Skills from INPUT and §4 validation. §4 is pure compilation from Module Template.*
+*v1.0 → v1.1 changes: Added §4 Behavioral Assertions (process, format, source mapping, determinism test).*

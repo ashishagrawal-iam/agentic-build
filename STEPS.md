@@ -283,3 +283,30 @@ Phase 5 instructions referenced WRITE_OFF as a type to render. Agent didn't cros
 **Output:** `docs/reference/SURFACE_CONTRACT_AGENT_INSTRUCTIONS.md`
 **Also at:** `~/Documents/Surface_Contract_Agent_Instructions.md`
 **Skill file:** `skills/skill-011-surface-contract-instructions.md`
+
+---
+
+## Step 12: Wallet §4 Behavioral Assertions + Instructions v1.3 (2026-04-05)
+
+**What was done:**
+1. Received founder-updated Surface Contract Agent Instructions v1.3 (from Downloads). Key changes from v1.0:
+   - Added §4 Behavioral Assertions as fourth section
+   - Hard Rule 6 rewritten: BLOCKED_CONFLICT instead of silent override
+   - Hard Rule 9 added: §4 is compiled from Module Template, not invented
+   - "Structural consequence" replaces "System response + Design implication"
+   - Allowed deviations tightened: must be in Module Template §3.2/§3.5
+   - Conformance self-check adds §4 source traceability + determinism test
+2. Saved v1.3 instructions to project + Documents (replacing v1.0)
+3. Produced `surface-contract-addendum-v1.2.1.md` — §4 Behavioral Assertions:
+   - 2 active state assertions: ACTIVE withdrawal + ACTIVE transfer
+   - 4 passive state assertions: HOLD, FROZEN, INITIATED (withdrawal), SETTLING (wallet never in this state — but Exit-triggered)
+   - 3 terminal state assertions: CLOSED, COMPLETED (withdrawal), FAILED (withdrawal)
+   - Determinism test: all 9 states ✅ Deterministic
+   - Full source traceability table (20 assertions → Module Template sections)
+
+**Wallet Surface Contract status:**
+- v1.2 §1-§3: LOCKED
+- v1.2.1 §4: Addendum attached — ready for review
+
+**Output:** `docs/modules/wallet/surface-contract-addendum-v1.2.1.md`
+**Skill file:** `skills/skill-012-behavioral-assertions.md`

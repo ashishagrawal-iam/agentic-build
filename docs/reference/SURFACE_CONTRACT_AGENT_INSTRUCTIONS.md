@@ -298,6 +298,8 @@ Run before submitting any contract version:
 | **Missing enum detection** | Any type referenced in instructions but absent from OS exhaustive table → PENDING_CONFIRMATION. |
 | **Constitution completeness** | Scanned ALL Constitution sections for relevance, not just §3. |
 | **§4 source traceability** | Every behavioral assertion traces to a specific Module Template section. No invented assertions. |
+| **§4 terminology vs locked contract** | §4 assertion language must match locked §1-§3 terminology. If Module Template uses pre-fix language (e.g., "investigation") but locked contract uses OS term (e.g., "FINANCIAL_HOLD"), use the contract term. Locked contract supersedes module template for terminology. |
+| **§4 citation accuracy** | Every failure signal citation must reference the correct state's §6 row. If §6 doesn't have an entry for a state, derive from §3.3 + §3.5 and note the gap — do not borrow another state's citation. |
 | **§4 determinism test** | Every active state has exactly one correct outcome or is flagged semi-deterministic with primary path specified. |
 
 ---

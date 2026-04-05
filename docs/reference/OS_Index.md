@@ -145,17 +145,23 @@ Generated: 2026-04-05
 
 ---
 
-## 11. Payment & Settlement OS (v1.8 LOCKED)
+## 11. Payment & Settlement OS (v2.0.1 LOCKED)
 
-**Objective:** Executes wallet mutation, settlement, and withdrawal strictly from Compensation OS entitlement records and posture state. Enforces release gating (freeze), deterministic settlement cycles, and reconciles asset/enforcement impacts. "Payment OS moves money. It does not decide money."
+**Objective:** Executes wallet mutation, settlement, and withdrawal strictly from Compensation OS entitlement records and posture state. Enforces release gating (freeze), deterministic settlement cycles, and reconciles asset/enforcement impacts. Payment OS is reason-agnostic for all debit instructions — executes generic debit pattern with reason_code for audit only. "Payment OS moves money. It does not decide money."
 
-**Scope:** Wallet credit/debit execution, liability ledger (separate from wallet, auto-adjusts), three-balance model (WALLET_BALANCE, RESERVED_FOR_SETTLEMENT, AVAILABLE_BALANCE), twice-weekly settlement, withdrawal lifecycle (INITIATED→COMPLETED/FAILED), deposit ledger, cross-ledger transfers, exit settlement in deterministic tranches, POST_EXIT_RECOVERABLE_DUE for forced S6. Does NOT compute entitlement, interpret SLA, or apply discretionary corrections.
+**Scope:** Wallet credit/debit execution, liability ledger (separate from wallet, auto-adjusts, types: carry fee overflow + damage/loss excess + FPV debit overflow), three-balance model (WALLET_BALANCE, RESERVED_FOR_SETTLEMENT, AVAILABLE_BALANCE), twice-weekly settlement (atomic per-CSP credit, no settlement state machine), withdrawal as atomic debit-execute-or-rollback (no INITIATED state, no reservation, synchronous banking per ASM-PAY-06), deposit ledger, cross-ledger transfers, exit settlement in deterministic tranches, POST_EXIT_RECOVERABLE_DUE for forced S6. Does NOT compute entitlement, interpret SLA, apply discretionary corrections, or receive any signal directly from Enforcement OS (all freeze signals route through Compensation posture per INV-PAY-11).
 
 **Primitives:** P4 (Risk Centralization — system-guaranteed settlement cadence), P6 (Pattern-Based — freeze responds to posture, not single events), P8 (Visibility — wallet/liability/deposit visible real-time), E1 (No Retroactive — settled transactions immutable), E2 (No Discretionary Deductions), E3 (No Invisible Starvation), F1 (Income Predictability — fixed settlement days), F4 (Transparency — line-item traceability).
 
-**States:** Wallet: ACTIVE (credits flow, withdrawals open) → HOLD (credits flow, withdrawals blocked) → FROZEN (credits flow, withdrawals blocked) → SETTLING (exit tranches) → CLOSED (archived). Wallet state follows Compensation posture — Payment never independently changes it. Freeze blocks withdrawal, not accrual.
+**States:** Wallet: ACTIVE (credits flow, withdrawals open) → HOLD (credits flow, withdrawals blocked) → FROZEN (credits flow, withdrawals blocked) → SETTLING (exit tranches, irreversible, posture changes recorded but don't alter state) → CLOSED (archived). Wallet state exclusively follows Compensation posture (COMP_POSTURE_CHANGED). Freeze blocks withdrawal, not accrual. FROZEN exit follows §4.1 mapping (FULL/BONUS_SUSPENDED→ACTIVE, FINANCIAL_HOLD→HOLD). Withdrawal: 2 terminal outcomes only — COMPLETED (bank success, wallet debited) or FAILED (bank failure, wallet unchanged). No INITIATED state.
 
-**Key Parameters:** Settlement cadence (twice-weekly), T+1 banking processing, Rs.0 withdrawal minimum, liability auto-adjust (100% of credit until liability=0), negative wallet disallowed, zero interest/penalty on liability. Exit: Tranche 1 (wallet post liability adjust), Tranche 2 (deposit minus asset recovery). Withdrawal window: P175 (withdrawal days), P176 (max per day), P192 (timeout=24hrs).
+**Wallet mutation priority:** (1) Liability auto-adjust, (2) Settlement reservation, (3) Carry fee / FPV deduction, (4) Withdrawal, (5) Cross-ledger transfer. System obligations before CSP choices. Per-event at execution time, not batch-wide.
+
+**Key Parameters:** Settlement cadence (twice-weekly, P193), batch time (P194, default 23:00 Asia/Kolkata), Rs.0 withdrawal minimum, liability auto-adjust (100% of credit until liability=0), negative wallet disallowed, zero interest/penalty. Withdrawal: P175 (withdrawal days), P176 (max per day, default=1). Cross-ledger gate: AVAILABLE_BALANCE (not WALLET_BALANCE — respects settlement reservation). Exit: Tranche 1 (wallet post auto-adjust), Tranche 2 (deposit minus asset recovery). Reconciliation: P195 (daily 02:00 Asia/Kolkata).
+
+**Key events consumed:** SETTLEMENT_LOCKED, SETTLEMENT_CORRECTION_ISSUED, COMP_POSTURE_CHANGED, COMP_INTERVENTION_SUPPORT_CREATED (all from Compensation OS v1.9). CUSTODY_STATE_CHANGED, CUSTODY_CARRY_FEE_ACCRUED, CUSTODY_CONDITION_CLASSIFIED, ASSET_LIABILITY_SETTLED (from Asset Custody OS). EXIT_TRIGGER_TRANCHE_1, EXIT_TRIGGER_TRANCHE_2 (from Exit OS v1.7). EXIT_TRIGGER_OFFBOARD_EXTEND removed — Payment OS doesn't need timer extension signal.
+
+**Key events emitted:** WITHDRAWAL_COMPLETED, WITHDRAWAL_FAILED, EXIT_COMPLETED (exit_financial_status: CLEAN/RESIDUAL_DUE/WRITTEN_OFF), DEPOSIT_BALANCE_UPDATED (8 deposit entry types: INITIAL_DEPOSIT, DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY, SECURITY_PAID, SECURITY_FROM_WALLET, SETTLEMENT_RELEASE).
 
 ---
 

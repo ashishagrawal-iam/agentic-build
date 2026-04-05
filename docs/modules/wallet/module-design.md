@@ -2,9 +2,10 @@
 
 **Template:** Module Design Template v1.3 (LOCKED)
 **Generated:** 2026-04-05
-**Primary OS:** Payment & Settlement OS v1.8
-**Secondary OSes:** Compensation OS v1.9, Enforcement & FPV OS v1.6, Asset Custody OS v1.5
+**Primary OS:** Payment & Settlement OS v2.0.1
+**Secondary OSes:** Compensation OS v1.9, Asset Custody OS v1.5
 **Tertiary OS:** Exit OS v1.7
+**Removed (v2.0.1):** Enforcement & FPV OS — no longer a direct dependency. All freeze signals route through Compensation posture (INV-PAY-11).
 
 ---
 
@@ -23,14 +24,14 @@ CSP's daily money questions:
 
 ### B. System truth
 
-> **The Payment & Settlement OS maintains three balances (WALLET_BALANCE, RESERVED_FOR_SETTLEMENT, AVAILABLE_BALANCE), a deposit ledger, a liability ledger, wallet state (ACTIVE/HOLD/FROZEN/SETTLING/CLOSED), withdrawal lifecycle (INITIATED/COMPLETED/FAILED), and settlement schedule — all of which are invisible to the CSP today.**
+> **The Payment & Settlement OS maintains three balances (WALLET_BALANCE, RESERVED_FOR_SETTLEMENT, AVAILABLE_BALANCE), a deposit ledger, a liability ledger, wallet state (ACTIVE/HOLD/FROZEN/SETTLING/CLOSED), withdrawal as atomic debit-execute-or-rollback (COMPLETED/FAILED — no intermediate state), wallet mutation priority order, and settlement schedule — all of which are invisible to the CSP today.**
 
 Connection test: System truth directly answers every CSP question:
 - Q1 → AVAILABLE_BALANCE + P175 withdrawal days + wallet state gate
 - Q2 → Wallet ledger entries (credits/debits) + deposit ledger entries
 - Q3 → SETTLEMENT_LOCKED badge + Compensation posture state + wallet state
 - Q4 → Deposit ledger (INITIAL_DEPOSIT, DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY, SECURITY_PAID, SECURITY_FROM_WALLET)
-- Q5 → Withdrawal lifecycle (INITIATED → COMPLETED / FAILED)
+- Q5 → Withdrawal outcome (COMPLETED / FAILED — atomic, no intermediate state)
 
 ### C. Breakage test
 
@@ -42,7 +43,7 @@ Connection test: System truth directly answers every CSP question:
 
 ### D. Scale test
 
-> **1 per CSP.** One wallet per CSP. One deposit pool per CSP. Multiple concurrent withdrawal requests possible (but rare — P176 caps per-day). Transaction history grows linearly with recharges + device events.
+> **1 per CSP.** One wallet per CSP. One deposit pool per CSP. Withdrawal is atomic (no concurrent requests — P176 default=1 per day). Transaction history grows linearly with recharges + device events.
 
 Volume characteristics:
 - Wallet ledger: ~100-300 entries/month (recharge credits + bonus + carry fee debits)
@@ -82,11 +83,11 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 
 | Role | OS | Version |
 |---|---|---|
-| **Primary** | Payment & Settlement OS | v1.8 LOCKED |
+| **Primary** | Payment & Settlement OS | v2.0.1 LOCKED |
 | Secondary | Compensation OS | v1.9 LOCKED |
-| Secondary | Enforcement & FPV OS | v1.6 LOCKED |
 | Secondary | Asset Custody OS | v1.5 LOCKED |
 | Tertiary | Exit OS | v1.7 LOCKED |
+| Removed | ~~Enforcement & FPV OS~~ | All freeze signals route through Compensation posture (INV-PAY-11). Not a direct dependency. |
 
 ### 2.2 What truth does this OS produce?
 
@@ -95,14 +96,15 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | **Balances** | WALLET_BALANCE, RESERVED_FOR_SETTLEMENT, AVAILABLE_BALANCE | Payment OS §4.4 |
 | **Wallet state** | ACTIVE / HOLD / FROZEN / SETTLING / CLOSED | Payment OS §4.1 |
 | **Deposit pool balance** | current_ledger_balance (deposit ledger) | Payment OS §7.2 |
-| **Liability balance** | Total outstanding liability (carry fee overflow, damage/loss excess) | Payment OS §5.2 |
-| **Settlement schedule** | Next settlement date, last settlement amount, cadence (twice-weekly) | Payment OS §5.1 |
-| **Withdrawal lifecycle** | INITIATED / COMPLETED / FAILED per withdrawal_id | Payment OS §4.5 |
-| **Withdrawal window** | Is today a withdrawal day? Remaining withdrawals today? Next withdrawal day? | Payment OS §4 (P175, P176) |
+| **Liability balance** | Total outstanding liability (types: carry fee overflow, damage/loss excess, FPV debit overflow). Exhaustive — new types require OS version increment. | Payment OS v2.0.1 §5.2 |
+| **Settlement schedule** | Next settlement date, last settlement amount, cadence (twice-weekly). Settlement is atomic per-CSP wallet credit — no settlement state machine. Settlement completes before Tranche 1 executes. | Payment OS v2.0.1 §4.4, §5.1 |
+| **Withdrawal outcome** | COMPLETED / FAILED per withdrawal_id. Atomic debit-execute-or-rollback. No INITIATED state. No reservation. | Payment OS v2.0.1 §4.5 |
+| **Wallet mutation priority** | (1) Liability auto-adjust, (2) Settlement reservation, (3) Carry fee/FPV deduction, (4) Withdrawal, (5) Cross-ledger transfer. Per-event at execution time. | Payment OS v2.0.1 §4.4 |
+| **Withdrawal window** | Is today a withdrawal day? Remaining withdrawals today (P176 default=1)? Next withdrawal day? | Payment OS v2.0.1 §4 (P175, P176) |
 | **Wallet ledger entries** | Credits: BASE_PAYOUT, BONUS_CREDIT. Debits: CARRY_FEE, NETBOX_SECURITY_DEDUCTION, FPV_DEDUCTION, LIABILITY_AUTO_ADJUST. Releases: FPV_RELEASED. | Payment OS §4.6, Appendix B |
 | **Deposit ledger entries** | INITIAL_DEPOSIT, DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY, SECURITY_PAID, SECURITY_FROM_WALLET, SETTLEMENT_RELEASE | Payment OS §7.2 |
 | **Compensation posture** | COMP_STATE_FULL / BONUS_SUSPENDED / FINANCIAL_HOLD / PAYOUT_FROZEN / SETTLED | Compensation OS §3 |
-| **Enforcement posture** | ENF_STATE_CLEAR / RESTRICTED / FPV_FLAGGED / SUSPENDED | Enforcement OS §3 |
+| ~~Enforcement posture~~ | **Removed (v2.0.1).** All freeze signals route through Compensation posture (COMP_POSTURE_CHANGED). Payment OS does not consume Enforcement events directly. | INV-PAY-11 |
 | **Settlement lock badge** | SETTLEMENT_LOCKED status + posture_verification_status (VERIFIED / UNVERIFIED) | Payment OS §4.4, Compensation OS §3 |
 | **Exit settlement triggers** | EXIT_TRIGGER_TRANCHE_1 (S5 entry → wallet SETTLING), EXIT_TRIGGER_TRANCHE_2 (custody confirmed → deposit reconciliation), P36 forced S6 → wallet CLOSED | Exit OS §6.3 |
 | **Exit state** | S0–S6 progression (CSP exit lifecycle). S5 = OFFBOARDING triggers settlement. S6 = EXIT_COMPLETE closes wallet. | Exit OS §4.5 |
@@ -123,15 +125,15 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | Event | Source | Why it matters to this module |
 |---|---|---|
 | SETTLEMENT_LOCKED | Payment OS | Settlement amount becomes final for this cycle. RESERVED_FOR_SETTLEMENT updates. Badge changes to "locked". |
-| WITHDRAWAL_INITIATED | Payment OS | Withdrawal request accepted. Amount reserved. Lifecycle card appears. |
-| WITHDRAWAL_COMPLETED | Payment OS | Banking confirmed. Terminal success. Card updates. |
-| WITHDRAWAL_FAILED | Payment OS | Banking failure or timeout (P192). Reserved amount released. Card updates with reason. |
+| WITHDRAWAL_COMPLETED | Payment OS | Bank confirmed within atomic transaction. Wallet debited. Terminal success. |
+| WITHDRAWAL_FAILED | Payment OS | Bank rejected or unavailable. Wallet unchanged. CSP may retry. |
 | DEPOSIT_BALANCE_UPDATED | Payment OS | Any deposit ledger entry. Deposit pool balance changes. |
-| ENFORCEMENT_POSTURE_UPDATED | Enforcement OS (via Compensation OS) | Wallet state may change (ACTIVE→HOLD→FROZEN). Withdrawal eligibility changes. |
+| COMP_POSTURE_CHANGED | Compensation OS v1.9 | Wallet state transitions per §4.1 mapping. Includes all freeze/unfreeze signals (Enforcement routes through Compensation). Replaces direct Enforcement dependency. |
+| SETTLEMENT_CORRECTION_ISSUED | Compensation OS v1.9 | Forward-effective correction entry in wallet ledger. correction_ref links to original. |
+| COMP_INTERVENTION_SUPPORT_CREATED | Compensation OS v1.9 | Wallet credit (intervention support). Subject to liability auto-adjust. |
 | ASSET_LIABILITY_SETTLED | Asset Custody OS | Write-off processed. Deposit forfeited toward liability. Deposit pool decreases. |
-| EXIT_TRIGGER_TRANCHE_1 | Exit OS | S5 entry. Wallet transitions to SETTLING. Tranche 1 (wallet balance post liability auto-adjust) executes. |
+| EXIT_TRIGGER_TRANCHE_1 | Exit OS | S5 entry. Wallet transitions to SETTLING. Current operation completes first. Settlement completes before Tranche 1. |
 | EXIT_TRIGGER_TRANCHE_2 | Exit OS | Custody confirmation or write-off received. Deposit reconciliation (refund remainder after claims). |
-| EXIT_TRIGGER_OFFBOARD_EXTEND | Exit OS | T_offboard expiry without settlement gate met. Extends by P35, up to P36 absolute cap. |
 | EXIT_COMPLETED (S6) | Exit OS | Terminal. P36 forced or settlement complete. Wallet → CLOSED. Unresolved amounts → POST_EXIT_RECOVERABLE_DUE. |
 
 ---
@@ -150,13 +152,14 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | **SETTLING** | Exit triggered. Final settlement sequence. Tranche logic applies. |
 | **CLOSED** | Terminal. All balances resolved. Ledger archived. CSP has exited. |
 
-**Withdrawal lifecycle** (Payment OS §4.5):
+**Withdrawal outcome** (Payment OS v2.0.1 §4.5 — atomic, no lifecycle):
 
-| State | Meaning |
+| Outcome | Meaning |
 |---|---|
-| **INITIATED** | Request accepted. Amount reserved from AVAILABLE_BALANCE. Clock starts (P192 = 24hrs). |
-| **COMPLETED** | Banking rail confirmed. Funds transferred. Terminal. |
-| **FAILED** | Banking failure, timeout, or freeze intervened. Reserved amount released. Terminal. |
+| **COMPLETED** | Bank confirmed within atomic transaction. Wallet debited. Funds transferred. Terminal. |
+| **FAILED** | Bank rejected or unavailable. Wallet unchanged. CSP may retry manually. Terminal. |
+
+No INITIATED state. No reservation. No P192 timeout. Withdrawal is synchronous atomic debit-execute-or-rollback per ASM-PAY-06.
 
 **Compensation posture** (shown as context, not owned — Compensation OS §3):
 
@@ -183,10 +186,10 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 
 | State | What happens if no CSP action |
 |---|---|
-| ACTIVE | Balance accumulates. Liability auto-adjusts (100% of credit until liability=0). Settlement happens on schedule. No negative consequence — system runs automatically. |
-| HOLD | Balance accumulates but is not withdrawable. If FPV clears → releases to ACTIVE. If FPV confirmed → deduction applied, possible FROZEN escalation. |
-| FROZEN | Balance accumulates. Withdrawals remain blocked. If posture returns to FULL → wallet returns to ACTIVE with accumulated balance. If exit triggered → SETTLING. |
-| SETTLING | Tranche 1 (wallet) + Tranche 2 (deposit) execute automatically. P36 forces S6 if not resolved. |
+| ACTIVE | Balance accumulates. Liability auto-adjusts (100% of credit until liability=0). Settlement happens on schedule. If withdrawal attempted during settlement batch processing, system returns WITHDRAWAL_DELAYED_BY_SETTLEMENT — CSP retries after settlement completes. No queue, no persistent wait. No negative consequence for inaction — system runs automatically. [PS v2.0.1 §4.4, FM-PAY-08] |
+| HOLD | Balance accumulates but is not withdrawable. If posture changes to FULL/BONUS_SUSPENDED → ACTIVE. If posture changes to PAYOUT_FROZEN → FROZEN. |
+| FROZEN | Balance accumulates. Withdrawals remain blocked. If posture returns to FULL/BONUS_SUSPENDED → ACTIVE. If posture changes to FINANCIAL_HOLD → HOLD. If exit triggered → SETTLING. [v2.0.1: FROZEN exit follows §4.1 posture mapping, not just "return to FULL"] |
+| SETTLING | Tranche 1 (wallet) + Tranche 2 (deposit) execute automatically. P36 forces S6 if not resolved. Posture changes received during SETTLING are recorded for audit but do not alter wallet state — SETTLING is irreversible, only EXIT_COMPLETED transitions to CLOSED. [PS v2.0.1 §4.2] |
 | CLOSED | Nothing. Terminal. POST_EXIT_RECOVERABLE_DUE may exist as accounting state. |
 
 ### 3.4 Deadline visibility (per state)
@@ -198,7 +201,7 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | FROZEN | No (system posture) | No — drilldown: "Payout frozen — posture restoration required" | CSP has no direct action to unfreeze |
 | SETTLING | No (system executing) | Drilldown: P36 absolute cap date | Exit is system-driven |
 | CLOSED | N/A | N/A | Terminal |
-| INITIATED (withdrawal) | No (banking processing) | **Yes** — P192 timeout (24hrs) on withdrawal card | CSP should know when timeout fires |
+| ~~INITIATED (withdrawal)~~ | **Removed (v2.0.1).** Withdrawal is atomic — no intermediate state. No P192 timeout. Result is immediate: COMPLETED or FAILED. | | |
 
 ### 3.5 No-action states
 
@@ -217,8 +220,8 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 
 | Action | Maps to OS transition | Permission | Gate |
 |---|---|---|---|
-| **Initiate withdrawal** | Payment OS §4.5: creates WITHDRAWAL_INITIATED event | Owner + Admin cannot (Admin cannot withdraw per Constitution §3) → **Owner only** | wallet_state = ACTIVE AND today in P175 AND amount <= AVAILABLE_BALANCE AND remaining_withdrawals_today < P176 |
-| **Cross-ledger transfer** (wallet → deposit) | Payment OS §4.6: atomic NETBOX_SECURITY_DEDUCTION (wallet) + SECURITY_FROM_WALLET (deposit) | Owner + Admin (Admin can add money per Constitution §3) | wallet_state = ACTIVE AND amount > 0 AND amount <= WALLET_BALANCE (INV-PAY-02: no negative wallet) |
+| **Initiate withdrawal** | Payment OS v2.0.1 §4.5: atomic debit-execute-or-rollback. Emits WITHDRAWAL_COMPLETED or WITHDRAWAL_FAILED. No INITIATED state. | **Owner only** (Admin cannot withdraw per Constitution §3) | wallet_state = ACTIVE AND today in P175 AND amount <= AVAILABLE_BALANCE AND remaining_withdrawals_today < P176 |
+| **Cross-ledger transfer** (wallet → deposit) | Payment OS v2.0.1 §4.6: atomic NETBOX_SECURITY_DEDUCTION (wallet) + SECURITY_FROM_WALLET (deposit) | Owner + Admin (Admin can add money per Constitution §3) | wallet_state = ACTIVE AND amount > 0 AND amount <= AVAILABLE_BALANCE (INV-PS-20: must respect settlement reservation) |
 
 ### 4.2 Disallowed actions
 
@@ -239,12 +242,11 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 
 | Event | Affects which OS | What changes |
 |---|---|---|
-| WITHDRAWAL_INITIATED | Payment OS (internal) | AVAILABLE_BALANCE decreases by reserved amount. Withdrawal lifecycle starts. |
-| WITHDRAWAL_COMPLETED | Payment OS (internal) | WALLET_BALANCE decreases. Funds leave system to CSP bank account. |
-| WITHDRAWAL_FAILED | Payment OS (internal) | Reserved amount returns to AVAILABLE_BALANCE. No external change. |
+| WITHDRAWAL_COMPLETED | Payment OS (internal) | WALLET_BALANCE decreases atomically. Funds leave system to CSP bank account. |
+| WITHDRAWAL_FAILED | Payment OS (internal) | Wallet unchanged. No balance mutation. CSP may retry manually. |
 | Cross-ledger transfer | Payment OS (internal) | WALLET_BALANCE decreases. Deposit pool increases. No external cash movement. |
 | SETTLEMENT_LOCKED (upstream) | Payment OS → wallet display | RESERVED_FOR_SETTLEMENT updates. AVAILABLE_BALANCE changes. Badge shows "locked". |
-| ENFORCEMENT_POSTURE_UPDATED (upstream) | Enforcement → Compensation → Payment | Wallet state may change. Withdrawal eligibility changes. |
+| COMP_POSTURE_CHANGED (upstream) | Compensation OS → Payment OS | Wallet state transitions per §4.1 mapping. All freeze/unfreeze signals (including Enforcement integrity) route through Compensation. |
 | EXIT_TRIGGER_TRANCHE_1 (upstream) | Exit OS → Payment OS | Wallet enters SETTLING. Tranche 1 executes. No CSP action possible. |
 | EXIT_TRIGGER_TRANCHE_2 (upstream) | Exit OS → Payment OS | Deposit reconciliation executes. Remainder refunded or POST_EXIT_RECOVERABLE_DUE created. |
 | EXIT_COMPLETED / S6 (upstream) | Exit OS → Payment OS | Wallet enters CLOSED. Terminal. Ledger archived. |
@@ -255,7 +257,7 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 |---|---|---|
 | Wallet balance (3 balances) | Payment OS | **Shows** (read-only) |
 | Wallet state | Payment OS (follows Compensation posture) | **Shows** (read-only) |
-| Withdrawal lifecycle | Payment OS | **Shows** + **triggers** WITHDRAWAL_INITIATED (Owner only) |
+| Withdrawal outcome | Payment OS | **Shows** COMPLETED/FAILED + **triggers** atomic withdrawal (Owner only) |
 | Cross-ledger transfer | Payment OS | **Triggers** transfer action |
 | Wallet ledger entries | Payment OS (credits from Compensation OS) | **Shows** (read-only) |
 | Deposit ledger entries | Payment OS (events from Asset Custody OS) | **Shows** (read-only) |
@@ -263,7 +265,7 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | Liability balance | Payment OS | **Shows** (read-only) |
 | Settlement schedule | Payment OS | **Shows** (read-only) |
 | Compensation posture | Compensation OS | **Shows** (read-only, as context for wallet state) |
-| Enforcement posture | Enforcement OS | **Shows** (read-only, as reason for HOLD/FROZEN) |
+| ~~Enforcement posture~~ | ~~Enforcement OS~~ | **Removed (v2.0.1).** Freeze signals route through Compensation posture. walletStateReason uses Compensation OS terms. |
 | Exit state (S0–S6) | Exit OS | **Shows** (read-only, as trigger for SETTLING/CLOSED) |
 | Exit settlement tranches | Exit OS → Payment OS | **Shows** (read-only — tranche status during SETTLING) |
 
@@ -276,14 +278,15 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | **Invisible** | Carry fee silently accumulates. Liability auto-adjusts without CSP knowing. Deposit shrinks from damage claims with no visibility. |
 | **Delayed** | CSP doesn't know next settlement date. Doesn't know withdrawal was rejected until ops call. Doesn't know freeze lifted and balance is now available. |
 | **Incorrect** | CSP thinks WALLET_BALANCE is withdrawable (doesn't know about RESERVED_FOR_SETTLEMENT). CSP thinks deposit is unchanged (doesn't see device issuance deductions). |
-| **Stuck** | Withdrawal in INITIATED state — CSP doesn't know if it went through or timed out. Wallet in HOLD — CSP doesn't understand why or what to expect. |
+| **Stuck** | Wallet in HOLD — CSP doesn't understand why or what to expect. Withdrawal failed but CSP doesn't see the result. [v2.0.1: INITIATED state removed — withdrawal is atomic, so "stuck in INITIATED" no longer possible. Remaining stuck risk is HOLD comprehension.] |
+| **Blocked by timing** | CSP tries to withdraw during settlement batch processing — gets WITHDRAWAL_DELAYED_BY_SETTLEMENT. CSP doesn't understand why and gives up. [PS v2.0.1 FM-PAY-08: CSP retries after settlement completes. No queue.] |
 | **Misrouted responsibility** | CSP calls ops asking "where's my money?" because system provides no self-service financial visibility. CSP blames Wiom for deductions that are deterministic carry fee or damage claims. |
 
 ### 6.2 Optimistic UI rollback (for DIRECT actions)
 
 | DIRECT action | Optimistic UI behavior | On server rejection |
 |---|---|---|
-| Initiate withdrawal | Show withdrawal card as INITIATED. Decrease AVAILABLE_BALANCE by amount. | Revert AVAILABLE_BALANCE. Remove withdrawal card. Show error toast: "Withdrawal failed: {reason}" (e.g., WITHDRAWAL_WINDOW_CLOSED, INSUFFICIENT_BALANCE, WALLET_STATE_NOT_ACTIVE, DAILY_LIMIT_REACHED). |
+| Initiate withdrawal | **No optimistic UI (v2.0.1).** Withdrawal is atomic — wait for server response. Show loading state during execution. On COMPLETED: update balance. On FAILED: show error toast with failure_reason. No intermediate INITIATED card. [ASM-PAY-06: synchronous atomic] |
 | Cross-ledger transfer | Show wallet debit + deposit credit. Update both balances. | Revert both balances. Show error toast: "Transfer failed: {reason}" (e.g., WALLET_STATE_NOT_ACTIVE, INSUFFICIENT_BALANCE). |
 
 ---
@@ -308,7 +311,7 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 - [x] **Truth is always visible:** All three balances, wallet state, deposit pool, liability, settlement schedule, withdrawal status visible at all times
 - [x] **No action ambiguity:** Withdrawal CTA appears only when all gates pass (ACTIVE + withdrawal day + balance > 0 + Owner). Absent otherwise — not disabled.
 - [x] **No invisible consequence:** Every deduction has a line item. Every freeze has a reason. Every settlement has a date.
-- [x] **Lifecycle always progresses:** Withdrawal moves from INITIATED → COMPLETED/FAILED within P192 (24hrs). Settlement executes twice-weekly. No stuck states.
+- [x] **Lifecycle always progresses:** Withdrawal resolves atomically — COMPLETED or FAILED, no intermediate state. Settlement executes twice-weekly. No stuck states.
 - [x] **Same input → same outcome:** Withdrawal gate is deterministic. Same balance + same state + same day → same eligibility.
 
 ### User criteria (module is useful if):
@@ -321,7 +324,7 @@ For each CSP question:
 | Q2: क्या-क्या जमा हुआ, क्या-क्या कटा? | Wallet ledger + deposit ledger entries with line-item detail | CSP can trace every credit and debit to a specific event |
 | Q3: मेरा पैसा पक्का है या अभी बदल सकता है? | SETTLEMENT_LOCKED badge + posture verification status | CSP knows whether current cycle amount is final or still changing |
 | Q4: सिक्योरिटी कितनी बची और क्यों बदली? | Deposit ledger with all entry types | CSP can see deposit balance and every change with reason |
-| Q5: निकासी हुई या नहीं? | Withdrawal lifecycle INITIATED/COMPLETED/FAILED with timestamps | CSP knows withdrawal status without calling ops |
+| Q5: निकासी हुई या नहीं? | Withdrawal outcome COMPLETED/FAILED (atomic — immediate result) | CSP knows withdrawal result without calling ops |
 
 ---
 
@@ -341,14 +344,15 @@ For each CSP question:
 
 | Template field | Source | Verified |
 |---|---|---|
-| §2.2 Wallet state enum | Payment OS §4.1 (ACTIVE/HOLD/FROZEN/SETTLING/CLOSED) | Exact match |
-| §2.2 Three-balance model | Payment OS §4.4 (WALLET_BALANCE/RESERVED_FOR_SETTLEMENT/AVAILABLE_BALANCE) | Exact match |
-| §2.2 Withdrawal lifecycle | Payment OS §4.5 (INITIATED/COMPLETED/FAILED) | Exact match |
+| §2.2 Wallet state enum | Payment OS v2.0.1 §4.1 (ACTIVE/HOLD/FROZEN/SETTLING/CLOSED) | Exact match |
+| §2.2 Three-balance model | Payment OS v2.0.1 §4.4 (WALLET_BALANCE/RESERVED_FOR_SETTLEMENT/AVAILABLE_BALANCE) | Exact match |
+| §2.2 Withdrawal outcome | Payment OS v2.0.1 §4.5 (COMPLETED/FAILED — no INITIATED) | Exact match |
+| §2.2 Wallet mutation priority | Payment OS v2.0.1 §4.4 (5-level priority order) | Exact match |
 | §2.2 Deposit entry types | Payment OS §7.2 (7 types + SETTLEMENT_RELEASE) | Exact match |
 | §2.2 Compensation posture | Compensation OS §3 (5 states) | Exact match |
 | §3.1 All states | OS enum values — no invention | Verified |
-| §4.1 Withdrawal action | Payment OS §4.5 transition | Verified |
-| §4.1 Cross-ledger transfer | Payment OS §4.6 transition | Verified |
+| §4.1 Withdrawal action | Payment OS v2.0.1 §4.5 atomic debit-execute-or-rollback | Verified |
+| §4.1 Cross-ledger transfer | Payment OS v2.0.1 §4.6 (gate: AVAILABLE_BALANCE per INV-PS-20) | Verified |
 | §4.1 Permission: Owner only withdraw | Constitution §3: "Admin cannot take money OUT" | Verified |
 | §4.1 Permission: Admin can transfer | Constitution §3: "Admin can add money (deposits)" | Verified |
 | §7 Non-scope | Payment OS §2.2 boundary + BDN-SYSTEM-01 | Verified |
@@ -361,5 +365,6 @@ For each CSP question:
 
 ---
 
-*Wallet Module Design v1.0 | April 5, 2026 | Template v1.3*
-*Primary OS: Payment & Settlement OS v1.8 LOCKED*
+*Wallet Module Design v1.1 | April 5, 2026 | Template v1.3*
+*Primary OS: Payment & Settlement OS v2.0.1 LOCKED*
+*v1.0→v1.1: Updated for Payment OS v1.8→v2.0.1. INITIATED state removed. Atomic withdrawal. Enforcement removed as direct dependency. Mutation priority added. Cross-ledger gate = AVAILABLE_BALANCE. FROZEN exit follows posture mapping.*

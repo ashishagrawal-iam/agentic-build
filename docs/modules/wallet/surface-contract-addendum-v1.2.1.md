@@ -116,29 +116,30 @@ Acceptance test:
 State: HOLD (wallet state)
 
 System intent:
-  Awareness. CSP should know wallet is under financial hold due to FPV
-  investigation but cannot act to resolve it. Balance continues accumulating.
+  Awareness. CSP should know wallet is under financial hold and cannot
+  withdraw. Balance continues accumulating.
 
 Expected behavior:
-  Glance, understand "my withdrawals are paused because of an investigation,
+  Glance, understand "my withdrawals are paused due to a financial hold,
   but my money is still being credited", move on.
-  [Module Template §3.5: "Wallet card shows balance + 'Withdrawal paused —
-  investigation in progress'. No withdraw CTA. Informational only."]
+  [Module Template §3.5: "Wallet card shows balance + 'Withdrawal paused'.
+  No withdraw CTA. Informational only."
+  Surface Contract v1.2: walletStateReason = FINANCIAL_HOLD]
 
 Time constraint:
   Comprehension ≤ 3 seconds. CSP sees reason line ("Financial hold") and
   current balance without navigating further.
-  [Module Template §3.4: "No — drilldown only: 'Investigation in progress'"]
+  [Module Template §3.4: drilldown only — CSP cannot speed up resolution]
 
 Failure signals:
   - CSP taps where withdraw CTA would be → CONFUSION (card not communicating that CTA is absent, not disabled)
   - CSP contacts support asking "why can't I withdraw?" → reason line unclear or missing
   - CSP doesn't notice balance is still accumulating → INVISIBLE (balance growth not visible)
-  [Module Template §3.5 + §6: Stuck = "Wallet in HOLD — CSP doesn't understand why"]
+  [Module Template §3.5: HOLD — "CSP cannot resolve" + §6 Stuck: "Wallet in HOLD — CSP doesn't understand why"]
 
 Structural consequence:
-  Balance accumulates but is not withdrawable. If FPV clears → releases to
-  ACTIVE. If FPV confirmed → deduction applied, possible FROZEN escalation.
+  Balance accumulates but is not withdrawable. If hold clears → releases to
+  ACTIVE. If confirmed → deduction applied, possible FROZEN escalation.
   [Module Template §3.3: HOLD consequence]
 ```
 
@@ -165,7 +166,9 @@ Failure signals:
   - CSP taps where withdraw CTA would be → CONFUSION
   - CSP contacts support asking "why is everything frozen?" → reason line unclear
   - CSP doesn't understand difference between HOLD and FROZEN → CONFUSION (states not differentiated)
-  [Module Template §6: Stuck = "Wallet in HOLD — CSP doesn't understand why"]
+  [Module Template §3.5: FROZEN — "Payout frozen" + §3.3: "Withdrawals remain blocked"
+  Note: §6 Stuck row does not explicitly mention FROZEN — covers HOLD only.
+  FROZEN failure signals derived from §3.3 consequence + §3.5 card behavior.]
 
 Structural consequence:
   Balance accumulates. Withdrawals remain blocked. If posture returns to FULL →
@@ -325,10 +328,11 @@ Failure signals:
 | ACTIVE withdrawal — acceptance test | §8 Q1 user criterion |
 | ACTIVE transfer — expected behavior | §3.2 (ACTIVE transfer row) + §4.1 (Owner + Admin) |
 | ACTIVE transfer — failure signals | §6 (Incorrect) |
-| HOLD — expected behavior | §3.5 (HOLD: "No withdraw CTA. Informational only.") |
-| HOLD — failure signals | §3.5 + §6 (Stuck) |
+| HOLD — expected behavior | §3.5 (HOLD: "No withdraw CTA. Informational only.") + Surface Contract v1.2 (walletStateReason = FINANCIAL_HOLD) |
+| HOLD — failure signals | §3.5 (HOLD: "CSP cannot resolve") + §6 Stuck ("Wallet in HOLD") |
 | HOLD — structural consequence | §3.3 (HOLD: "If FPV clears → ACTIVE") |
 | FROZEN — expected behavior | §3.5 (FROZEN: "Balance continues to accumulate visibly.") |
+| FROZEN — failure signals | §3.5 (FROZEN: "Payout frozen") + §3.3 ("Withdrawals remain blocked"). Note: §6 Stuck does not explicitly mention FROZEN. |
 | FROZEN — structural consequence | §3.3 (FROZEN: "If posture returns to FULL → ACTIVE") |
 | INITIATED — expected behavior | §3.1 (INITIATED definition) + §3.4 (P192 timeout visible) |
 | INITIATED — failure signals | §6 (Stuck: "CSP doesn't know if it went through") |

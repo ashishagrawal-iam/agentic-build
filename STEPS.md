@@ -310,3 +310,20 @@ Phase 5 instructions referenced WRITE_OFF as a type to render. Agent didn't cros
 
 **Output:** `docs/modules/wallet/surface-contract-addendum-v1.2.1.md`
 **Skill file:** `skills/skill-012-behavioral-assertions.md`
+
+---
+
+## Step 13: §4 Terminology Fix — HOLD + FROZEN Citations (2026-04-05)
+
+**What was done:**
+1. HOLD assertion: replaced "investigation in progress" with "financial hold" — matching Surface Contract v1.2 walletStateReason = FINANCIAL_HOLD. HOLD isn't exclusively FPV; use the broader OS term.
+2. FROZEN failure signal: replaced incorrect citation "§6 Stuck = Wallet in HOLD" with correct sources: §3.5 (FROZEN: "Payout frozen") + §3.3 ("Withdrawals remain blocked"). Noted that §6 Stuck row doesn't explicitly mention FROZEN.
+3. Updated source traceability table for both states.
+
+**Root causes:**
+- HOLD: Compiled from Module Template §3.5 ("FPV investigation") which was written before v1.1 terminology fix. Should have checked locked contract for authoritative term.
+- FROZEN: Module Template §6 Stuck row mentions HOLD but not FROZEN. Borrowed HOLD's citation instead of noting the gap. Lazy compilation.
+
+**Rule learned:** Locked Surface Contract supersedes Module Template for terminology. When §6 doesn't cover a state, derive from §3.3 + §3.5 and note the gap.
+
+**Skill file:** `skills/skill-013-assertion-terminology-fix.md`

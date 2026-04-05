@@ -24,3 +24,36 @@ Running record of all actions taken in this project.
 7. Created first skill file: `skills/skill-001-project-setup.md`
 
 **Skill file:** `skills/skill-001-project-setup.md`
+
+---
+
+## Step 2: OS Index Build (2026-04-05)
+
+**What was done:**
+1. Processed all 14 OS base files one at a time (never held multiple simultaneously)
+2. For each OS: read only §1, §2, §3, §4, §5 sections
+3. Extracted structured 20-line max summary per OS covering: Objective, Scope, Primitives, States, Key Parameters
+4. Appended each summary to `docs/reference/OS_Index.md`
+5. Created `docs/reference/OS_Index.md` as the master index of all Operating Standards
+
+**OS files processed (in order):**
+1. Asset Custody OS v1.5 LOCKED
+2. Capability Intervention OS v1.3 LOCKED
+3. Capacity & Coverage OS v1.4 LOCKED
+4. Compensation OS v1.9 LOCKED
+5. Connection Lifecycle OS v1.3 LOCKED
+6. Customer Access Entitlement OS v1.0 LOCKED
+7. Demand & Allocation OS v1.4 LOCKED
+8. Enforcement & FPV OS v1.6 LOCKED
+9. Execution Tracker v2.22 (meta-document — different summary format)
+10. Exit OS v1.7 LOCKED
+11. Payment & Settlement OS v1.8 LOCKED
+12. Quality OS v1.10 LOCKED
+13. Support & Resolution OS v1.2 LOCKED
+14. Visibility OS v1.3 LOCKED
+
+**Constraint followed:** One OS at a time — read, summarize, append, move to next. No multiple OS files held simultaneously.
+
+**Output:** `docs/reference/OS_Index.md` — 14 structured summaries (~280 lines total)
+
+**Skill file:** `skills/skill-002-os-index-build.md`

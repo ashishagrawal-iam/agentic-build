@@ -1,6 +1,6 @@
 # WIOM CSP SYSTEM
 # ASSET CUSTODY LIFECYCLE OS
-## Version 1.5 — LOCKED
+## Version 1.8 — LOCKED
 
 ---
 
@@ -30,12 +30,12 @@ It contains zero monetary constants and executes zero financial mutations. It do
 2. Maintains per-NetBox custody state machine (CUSTODIED → deployment → idle → retrieval → return/write-off/decommission)
 3. Tracks current custodian (which CSP holds which NetBox)
 4. Monitors idle duration per device (days since last active deployment)
-5. Emits carry-fee accrual units per CSP per settlement cycle
+5. Emits carry-fee accrual units per CSP per daily cycle (P_ACO_EMISSION_CADENCE)
 6. Enforces carry fee hard cap (P_ACO_MAX_CARRY_CAP) per device — mandatory, non-removable
 7. Classifies condition on return or damage event (FUNCTIONAL / DAMAGED / LOST)
-8. Emits deposit eligibility signal (classification + detail — Rate Card maps to claim factor)
-9. Emits finalized custody confirmation signal to Payment OS and Exit OS
-10. Emits aggregate custody pattern signal to Enforcement OS
+8. Emits DEPOSIT_ELIGIBILITY_UPDATED signal (classification + detail — Rate Card maps to claim factor)
+9. Emits CUSTODY_CONFIRMED signal to Payment OS and Exit OS
+10. Emits CUSTODY_PATTERN_BREACH / CUSTODY_PATTERN_CLEAR signals (pattern detection — Enforcement does NOT consume these per S1-D decision)
 11. Records reassignment as custody state transition (after Allocation OS decision)
 12. Manages device write-off terminal path with bounded liability
 13. Maintains immutable custody audit trail per device
@@ -137,6 +137,7 @@ REJECTED [terminal — no device dispatched]
 | CUSTODIED | RETRIEVAL_PENDING | CSP/system initiates return |
 | CUSTODIED | LOST | CSP loss declaration (auditable event: timestamp, circumstances, confirmation) |
 | DEPLOYED | IDLE | Customer deactivation/churn confirmed |
+| DEPLOYED | REASSIGNED | REALLOCATION_INITIATED received from D&A OS. Connection deactivated first, then custody transferred. **Guard (AC-J1):** REALLOCATION_INITIATED is rejected if connection is still active (deactivation signal not yet received). ACS logs rejection with reason = CONNECTION_STILL_ACTIVE. D&A OS must guarantee deactivation before emitting REALLOCATION_INITIATED. |
 | DEPLOYED | RETRIEVAL_PENDING | Exit-triggered or system-initiated retrieval |
 | IDLE | DEPLOYED | New customer installation on same device |
 | IDLE | RETRIEVAL_PENDING | CSP/system initiates return |
@@ -156,7 +157,7 @@ REJECTED [terminal — no device dispatched]
 | **To state** | WRITTEN_OFF |
 | **Trigger** | P_ACO_WRITE_OFF_WINDOW elapsed since entry into RETRIEVAL_PENDING. System-triggered. No CSP action required. |
 | **Pre-trigger** | DEVICE_WRITE_OFF_TRIGGERED emitted when timer fires (informational — signals impending write-off). |
-| **Actions on entry** | (1) CARRY_FEE_ACCRUAL stops immediately. (2) Liability computed: total_liability = min(accrued_carry_fee, P_ACO_MAX_CARRY_CAP) + P_ACO_DEVICE_VALUE. (3) Deposit applied: deposit_forfeited = min(deposit_held, total_liability). Residual = total_liability - deposit_forfeited. (4) DEVICE_WRITE_OFF_CONFIRMED emitted. (5) ASSET_LIABILITY_SETTLED emitted to Payment OS. (6) CUSTODY_PATTERN_UPDATED emitted (write-off feeds pattern detection per INV-ACO-06). |
+| **Actions on entry** | (1) CARRY_FEE_ACCRUAL stops immediately. (2) Liability computed: total_liability = min(accrued_carry_fee, P_ACO_MAX_CARRY_CAP) + P_ACO_DEVICE_VALUE. (3) ACS emits liability only via ASSET_LIABILITY_SETTLED. Payment OS applies deposit offset from its own deposit truth — ACS has no read dependency on Payment OS deposit data. (4) DEVICE_WRITE_OFF_CONFIRMED emitted. (5) CUSTODY_PATTERN_UPDATED emitted (write-off feeds pattern detection per INV-ACO-06). |
 | **Gate** | None — automatic at timer expiry. No CSP or ops approval required. |
 
 ### 4.5 Key Principles
@@ -171,6 +172,10 @@ LOST can only be triggered by:
 
 No device may enter CUSTODIED state without passing through REQUESTED → APPROVED → DISPATCHED. Emergency exceptions require explicit Ops override event logged to audit (INV-ACO-12).
 
+### 4.6 EXIT_COMPLETED Handler
+
+On EXIT_COMPLETED (received from Exit OS): all devices for this CSP still in RETRIEVAL_PENDING are auto-written-off. T_WRITEOFF fires for each. ASSET_LIABILITY_SETTLED emitted per device. Payment OS records POST_EXIT_RECOVERABLE_DUE for any residual. This ensures clean custody closure when CSP exits.
+
 ---
 
 ## §5 — PARAMETERS & THRESHOLDS
@@ -182,7 +187,7 @@ No device may enter CUSTODIED state without passing through REQUESTED → APPROV
 | Idle threshold | P19 days from state entry | Threshold flag within state, not state transition. Versioned. |
 | Idle counter unit | 1 per calendar day per NetBox | Aggregated per CSP per cycle for Payment OS. |
 | Idle counter pause | RETRIEVAL_PENDING state | CSP acted. Wiom's latency ≠ CSP penalty. |
-| Accrual emission | Per settlement cycle (twice-weekly) | {csp_id, total_accrual_units, cycle_start, cycle_end, drill_down_ref} |
+| Accrual emission | Daily (P_ACO_EMISSION_CADENCE). ACS owns its own clock. | {csp_id, total_accrual_units, cycle_start, cycle_end, drill_down_ref} |
 | Accrual format | Units only. No ₹. | Rate Card owns rate. Payment computes: units x rate. |
 
 **Carry fee cap (BDN-ACS-01, MANDATORY):** Carry fee accrual is hard-capped at P_ACO_MAX_CARRY_CAP per device regardless of whether write-off has fired. If cap is reached before P_ACO_WRITE_OFF_WINDOW expires, carry fee stops at cap. Liability remains bounded. This cap is mandatory — no configuration may remove it.
@@ -198,7 +203,8 @@ No device may enter CUSTODIED state without passing through REQUESTED → APPROV
 
 | Parameter | Key | Description | Tier | Default |
 |---|---|---|---|---|
-| **P_ACO_WRITE_OFF_WINDOW** | device_writeoff_window | Days from RETRIEVAL_PENDING entry before auto-write-off. System-triggered, no CSP action. | Calibration | 30-60 days |
+| **P_ACO_WRITE_OFF_WINDOW** | device_writeoff_window | Days from RETRIEVAL_PENDING entry before auto-write-off. System-triggered, no CSP action. | Calibration | Team proposes value (decision B-AC-3). |
+| **P_ACO_EMISSION_CADENCE** | carry_fee_emission_cadence | Cadence for carry-fee accrual emission. ACS owns its own clock — not coupled to settlement. | Operational | Daily |
 | **P_ACO_MAX_CARRY_CAP** | carry_fee_hard_cap | Maximum total carry fee that can accrue on a single device regardless of time. MANDATORY — ensures total liability always bounded. | Calibration | TBD |
 | **P_ACO_DEVICE_VALUE** | standard_device_value | Standard device value used in write-off liability calculation. From Rate Card. | Calibration | TBD |
 
@@ -233,7 +239,7 @@ P19, P20, P21, P22 — symbolic names governed via Parameter Dependency Map. Con
 
 ## §6 — WAVE ASSIGNMENT & DEPENDENCIES
 
-Must lock before Exit OS. Payment OS v1.4 and Enforcement OS v1.4 consume signals from this OS. This OS depends only on operational signals and assignment feed. Dependency direction: Asset Custody → Payment, Enforcement, Exit.
+Must lock before Exit OS. Payment OS v3.2 consumes signals from this OS. This OS depends only on operational signals and assignment feed. Dependency direction: Asset Custody → Payment, Exit.
 
 ### 6.2 Upstream Dependencies
 
@@ -250,14 +256,14 @@ Must lock before Exit OS. Payment OS v1.4 and Enforcement OS v1.4 consume signal
 
 | Consumer | What They Read |
 |---|---|
-| Payment OS v1.4 | Carry-fee accrual units, deposit eligibility, custody confirmation (Tranche 2), ASSET_LIABILITY_SETTLED (write-off) |
-| Enforcement OS v1.4 | Aggregate custody pattern signal + pattern-clear signal |
+| Payment OS v3.2 | CUSTODY_CARRY_FEE_ACCRUED, DEPOSIT_ELIGIBILITY_UPDATED, CUSTODY_CONFIRMED (Tranche 2), ASSET_LIABILITY_SETTLED (write-off liability) |
+| ~~Enforcement OS~~ | ~~CUSTODY_PATTERN_BREACH + CUSTODY_PATTERN_CLEAR~~ (REMOVED per S1-D — Enforcement does not consume custody patterns) |
 | Exit OS | Per-NetBox custody resolution status. Write-off satisfies custody gate for Tranche 2. |
 | CSP Dashboard | Per-device state, idle counter, accrual units, classification |
 
 ### 6.5 Hard Contract Fulfillment
 
-Fulfills Payment OS v1.4 §6.5 upstream obligation: custody confirmation signal is the binding input for Tranche 2. No estimation. No timeout-based assumption. Write-off (DEVICE_WRITE_OFF_CONFIRMED) is an alternative terminal resolution that satisfies the custody gate.
+Fulfills Payment OS v3.2 upstream obligation: CUSTODY_CONFIRMED is the binding input for Tranche 2. No estimation. No timeout-based assumption. Write-off (DEVICE_WRITE_OFF_CONFIRMED) is an alternative terminal resolution that satisfies the custody gate. ACS emits liability only via ASSET_LIABILITY_SETTLED — Payment OS applies deposit offset from its own deposit truth.
 
 ---
 
@@ -269,24 +275,25 @@ Fulfills Payment OS v1.4 §6.5 upstream obligation: custody confirmation signal 
 |---|---|---|
 | Onboarding / Allocation | NetBox assignment | On assignment |
 | Operational system | Customer installation | On install |
-| Operational system | Customer deactivation | On churn |
+| Operational system | CL_DEACTIVATION_INITIATED (customer deactivation) | On churn |
 | Ops team (field) | Physical handover confirmation | On retrieval |
 | Ops team (field) | Condition inspection report | On inspection |
 | CSP (self-report) | Loss declaration (auditable) | On report |
 | Allocation OS (future) | Reassignment decision | On decision |
-| Exit OS (future) | Exit-triggered retrieval | On exit |
+| D&A OS v1.7 | REALLOCATION_INITIATED | On reallocation decision (triggers DEPLOYED → REASSIGNED) |
+| Exit OS v1.10 | Exit-triggered retrieval | On exit |
+| Exit OS v1.10 | EXIT_COMPLETED | On S6 entry | Triggers auto-write-off of unresolved RETRIEVAL_PENDING devices. |
 | Capacity OS | P60 cap for ordering approval | On cap check |
 
 ### 7.2 Writes-To
 
 | Target | Signal | Frequency |
 |---|---|---|
-| Payment OS v1.4 | Carry-fee accrual units (aggregated per CSP per cycle) | Twice-weekly |
-| Payment OS v1.4 | Deposit eligibility (classification + condition_detail) | On state entry |
-| Payment OS v1.4 | Custody confirmation (exit) | On all-resolved |
-| Payment OS v1.4 | ASSET_LIABILITY_SETTLED (write-off settlement) | On write-off |
-| Enforcement OS v1.4 | Custody pattern breach signal | On threshold breach |
-| Enforcement OS v1.4 | Custody pattern clear signal | On correction below threshold |
+| Payment OS v3.2 | CUSTODY_STATE_CHANGED (per-device custody state transition) | On every custody state transition (§4.3, §4.4) |
+| Payment OS v3.2 | CUSTODY_CARRY_FEE_ACCRUED (aggregated per CSP per cycle) | Daily (P_ACO_EMISSION_CADENCE) |
+| Payment OS v3.2 | DEPOSIT_ELIGIBILITY_UPDATED (classification + condition_detail) | On state entry |
+| Payment OS v3.2 | CUSTODY_CONFIRMED (exit) | On all-resolved |
+| Payment OS v3.2 | ASSET_LIABILITY_SETTLED (write-off liability only — Payment OS applies deposit offset) | On write-off |
 | CSP Dashboard | Per-device custody state | Real-time |
 | Audit Trail | Immutable custody log | On every mutation |
 
@@ -306,7 +313,7 @@ Fulfills Payment OS v1.4 §6.5 upstream obligation: custody confirmation signal 
 |---|---|---|---|
 | `DEVICE_WRITE_OFF_TRIGGERED` | ACS | Timer fired — write-off imminent | Informational pre-signal only. No downstream state consequence. May be removed at build spec if deemed unnecessary. |
 | `DEVICE_WRITE_OFF_CONFIRMED` | ACS | Device entered WRITTEN_OFF terminal state | Carry fee stopped. Liability computed. Consumers: Payment OS (ASSET_LIABILITY_SETTLED), Exit OS (custody gate satisfied), Enforcement (pattern via CUSTODY_PATTERN_UPDATED). |
-| `ASSET_LIABILITY_SETTLED` | ACS | Economic settlement of written-off device | device_id, csp_id, total_liability, deposit_applied, residual. Consumed by Payment OS for deposit offset and residual tracking. Residual is recorded immediately as recoverable liability on write-off confirmation, even if later written off per policy. No silent leakage. |
+| `ASSET_LIABILITY_SETTLED` | ACS | Liability declaration for written-off device | device_id, csp_id, total_liability. ACS emits liability only. Payment OS applies deposit offset from its own deposit truth and computes residual. No deposit_held field — ACS has no read dependency on Payment OS. |
 
 **Exit OS custody gate:** Exit OS Tranche 2 (deposit settlement) does NOT require RETURNED status if DEVICE_WRITE_OFF_CONFIRMED exists for the device. Write-off is an alternative terminal resolution. Exit S5 proceeds to S6 on write-off. This unblocks exit completion for hostile exits with non-returning CSPs.
 
@@ -424,16 +431,20 @@ Carry-fee as behavioral signal: CSP sees idle devices costing money → deploys 
 | v1.3 | Feb 2026 | Idle counter reset on DEPLOYED/REASSIGNED. LOST→WRITTEN_OFF non-automatic. LOCKED. |
 | v1.4 | March 15, 2026 | Device ordering pre-states: REQUESTED, APPROVED, DISPATCHED, REJECTED. INV-ACO-12/13/14. 5 new outbound events. P-ACO-01 (dispatch confirmation window). Entity scope explicit. LOCKED. |
 | v1.5 | March 19, 2026 | Device write-off terminal path per BDN-ACS-01. WRITTEN_OFF state added (terminal, alongside RETURNED and LOST). T_WRITEOFF transition (RETRIEVAL_PENDING → WRITTEN_OFF at P_ACO_WRITE_OFF_WINDOW). Carry fee hard cap (P_ACO_MAX_CARRY_CAP, mandatory). 3 new events (DEVICE_WRITE_OFF_TRIGGERED, DEVICE_WRITE_OFF_CONFIRMED, ASSET_LIABILITY_SETTLED). 3 new parameters. 3 new invariants (INV-ACO-15/16/17). Exit OS custody gate amended — write-off satisfies Tranche 2. TRD-ACO-07 trade-off added. |
+| v1.6 | April 6, 2026 | **Amendment pass (Round 2 reconciliation).** (B-AC-1) ACS emits liability only via ASSET_LIABILITY_SETTLED — removed deposit_held dependency, Payment OS applies deposit offset from its own truth. (B-AC-2/A5) Carry-fee emission cadence changed from "per settlement cycle (twice-weekly)" to daily (P_ACO_EMISSION_CADENCE). ACS owns its own clock — decoupled from settlement. (B-AC-3) P_ACO_WRITE_OFF_WINDOW default changed to "team proposes value." (B-AC-4) Added DEPLOYED → REASSIGNED transition on REALLOCATION_INITIATED from D&A OS. (A2) Canonical signal names assigned: DEPOSIT_ELIGIBILITY_UPDATED, CUSTODY_CONFIRMED, CUSTODY_PATTERN_BREACH, CUSTODY_PATTERN_CLEAR. All stale downstream version refs updated (Payment OS v3.0, Enforcement OS v1.7). |
+| v1.7 | April 6, 2026 | Round 3 reconciliation mechanical fixes. (1) Added CUSTODY_STATE_CHANGED to §7.2 Writes-To table (emitted in §4.3/§4.4 and consumed by Payment OS, but was missing from interface contract). (2) Fixed Enforcement OS version ref in §7.2 from v1.6 to v1.8. (3) AC-J1: Added guard to §4.4 DEPLOYED → REASSIGNED transition — REALLOCATION_INITIATED is rejected if connection is still active (deactivation signal not yet received). ACS logs rejection with reason = CONNECTION_STILL_ACTIVE. D&A OS must guarantee deactivation before emitting REALLOCATION_INITIATED. |
+| v1.8 | April 7, 2026 | **Cross-OS audit fixes (LOCKED decisions).** (S1-C) EXIT_COMPLETED handler added — §4.6: on EXIT_COMPLETED from Exit OS, all RETRIEVAL_PENDING devices auto-written-off, ASSET_LIABILITY_SETTLED emitted per device, Payment OS records POST_EXIT_RECOVERABLE_DUE for residual. EXIT_COMPLETED added to §7.1 Reads-From (Exit OS v1.10). (S1-D) CUSTODY_PATTERN_BREACH and CUSTODY_PATTERN_CLEAR removed from §7.2 Writes-To Enforcement OS rows — Enforcement does not consume custody patterns. If custody becomes enforcement-relevant, route through Quality OS. (S3-2) CL_DEACTIVATION_INITIATED canonical name added to §7.1 Reads-From (replaces generic "Customer deactivation"). |
 
 ### Cross-OS Dependencies
 
 | This OS | Relationship |
 |---|---|
-| Asset Custody v1.5 | Payment OS v1.4 consumes: accrual units, deposit eligibility, custody confirmation, ASSET_LIABILITY_SETTLED |
-| Asset Custody v1.5 | Enforcement OS v1.4 consumes: pattern signal + pattern-clear |
-| Asset Custody v1.5 | Rate Card: carry-fee rate + deposit claim factor by classification |
-| Asset Custody v1.5 | Exit OS: custody confirmation for closure, write-off satisfies custody gate |
-| Asset Custody v1.5 | Capacity OS: P60 cap consumed at ordering approval |
+| Asset Custody v1.8 | Payment OS v3.2 consumes: CUSTODY_STATE_CHANGED, CUSTODY_CARRY_FEE_ACCRUED, DEPOSIT_ELIGIBILITY_UPDATED, CUSTODY_CONFIRMED, ASSET_LIABILITY_SETTLED |
+| Asset Custody v1.8 | ~~Enforcement OS: CUSTODY_PATTERN_BREACH + CUSTODY_PATTERN_CLEAR~~ (REMOVED per S1-D) |
+| Asset Custody v1.8 | Rate Card: carry-fee rate + deposit claim factor by classification |
+| Asset Custody v1.8 | Exit OS v1.10: custody confirmation for closure, write-off satisfies custody gate |
+| Asset Custody v1.8 | Capacity & Coverage OS v1.6: P60 cap consumed at ordering approval |
+| Asset Custody v1.8 | D&A OS v1.7: REALLOCATION_INITIATED triggers DEPLOYED → REASSIGNED |
 
 ---
 
@@ -461,7 +472,7 @@ Carry-fee as behavioral signal: CSP sees idle devices costing money → deploys 
 
 ---
 
-*End of Asset Custody Lifecycle OS v1.5 — LOCKED*
+*End of Asset Custody Lifecycle OS v1.8 — LOCKED*
 *Custody truth. Not punishment. Not payment. Not routing.*
 
 | Field | Value |
@@ -469,5 +480,5 @@ Carry-fee as behavioral signal: CSP sees idle devices costing money → deploys 
 | Status | LOCKED |
 | Wave | Must lock before Exit OS. Payment/Enforcement/Exit consume signals. |
 | Upstream Inputs | Operational signals (install/churn/inspection), Assignment feed, Capacity OS cap |
-| Downstream Consumers | Payment OS v1.4, Enforcement OS v1.4, Exit OS |
-| Date | March 2026 |
+| Downstream Consumers | Payment OS v3.2, Exit OS v1.10 |
+| Date | April 2026 |

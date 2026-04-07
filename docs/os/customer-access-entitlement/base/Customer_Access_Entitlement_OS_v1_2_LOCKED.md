@@ -1,4 +1,4 @@
-# Customer Access Entitlement OS v1.0
+# Customer Access Entitlement OS v1.2
 
 **Status:** LOCKED
 **Lock Date:** March 19, 2026
@@ -182,6 +182,8 @@ N/A — this OS has no orthogonal behavioral dimensions. All behavior is governe
 
 **State reset on new entitlement:** New recharge creates a fresh entitlement period. cumulative_supply_disruption resets to 0 (INV-CAEO-09). Prior entitlement record is closed and archived.
 
+**CUSTOMER_RECHARGE_CONFIRMED during BLOCKED_BY_SUPPLY:** CUSTOMER_RECHARGE_CONFIRMED received while in BLOCKED_BY_SUPPLY is a no-op for state transition purposes. The recharge is recorded in payment truth but does not trigger T3 (T3 requires CL OS state = ACTIVE). Entitlement is re-verified at supply restoration (T5a/T5b) using current payment truth, which will reflect the new recharge.
+
 ### T4: Supply Loss
 
 | Field | Value |
@@ -195,7 +197,7 @@ N/A — this OS has no orthogonal behavioral dimensions. All behavior is governe
 | **Irreversibility** | Reversible via T5 |
 
 **On entry:** CAEO records:
-- `prior_access_state`: the resolved state before supply loss (ENABLED or BLOCKED) — needed for correct restoration
+- `prior_access_state`: the resolved state before supply loss (ENABLED or BLOCKED). **Retained for audit trail only — not used in T5a/T5b resolution.** Post B-CA-1 (v1.1), T5a/T5b re-verify entitlement from payment truth at supply restoration rather than relying on this field.
 - `supply_disruption_start`: timestamp of entry into BLOCKED_BY_SUPPLY — used for cumulative disruption calculation
 - Customer entitlement end_timestamp is NOT modified — clock continues running
 
@@ -206,12 +208,14 @@ N/A — this OS has no orthogonal behavioral dimensions. All behavior is governe
 | **From State** | CAEO_STATE_BLOCKED_BY_SUPPLY |
 | **To State** | CAEO_STATE_ENABLED |
 | **Trigger** | CL OS transitions to ACTIVE (consumes CL_CONNECTION_ACTIVATED with activation_source = RECHARGE_CONFIRMED) |
-| **Condition** | Customer entitlement end_timestamp > now (entitlement still valid) |
+| **Condition** | Customer entitlement re-verified from payment truth: valid entitlement exists AND entitlement end_timestamp > now |
 | **Evaluation Window** | Immediate — no new customer event required |
 | **Human Role** | None |
 | **Irreversibility** | Reversible via T2 or T4 |
 
 **On exit from BLOCKED_BY_SUPPLY:** cumulative_supply_disruption += (now - supply_disruption_start). supply_disruption_start reset to null.
+
+**Entitlement re-verification (B-CA-1):** At T5a, CAEO re-verifies entitlement from payment truth (CUSTOMER_RECHARGE_VALIDATOR) rather than relying on prior_access_state recorded at T4 entry. This ensures that if a payment reversal occurred during BLOCKED_BY_SUPPLY (invalidating the entitlement while prior_access_state still reads ENABLED), the system resolves correctly to BLOCKED via T5b instead. prior_access_state is no longer used for T5a/T5b resolution; current payment truth is authoritative.
 
 ### T5b: Supply Restoration -> Blocked
 
@@ -220,12 +224,14 @@ N/A — this OS has no orthogonal behavioral dimensions. All behavior is governe
 | **From State** | CAEO_STATE_BLOCKED_BY_SUPPLY |
 | **To State** | CAEO_STATE_BLOCKED |
 | **Trigger** | CL OS transitions to ACTIVE |
-| **Condition** | Customer entitlement end_timestamp <= now (entitlement expired during supply interruption) |
+| **Condition** | Customer entitlement re-verified from payment truth: no valid entitlement exists OR entitlement end_timestamp <= now (entitlement expired or reversed during supply interruption) |
 | **Evaluation Window** | Immediate |
 | **Human Role** | None |
 | **Irreversibility** | Reversible via T3 |
 
 **Extension check at T5b:** Before resolving to BLOCKED, CAEO evaluates extension eligibility. cumulative_supply_disruption += (now - supply_disruption_start) first, then: if cumulative_supply_disruption >= P_CAEO_EXTENSION_THRESHOLD, T7 fires, entitlement extended, and if new end_timestamp > now, resolve to ENABLED instead. If extension still insufficient or below threshold, resolve to BLOCKED.
+
+**Entitlement re-verification (B-CA-1):** At T5b, CAEO re-verifies entitlement from payment truth (CUSTOMER_RECHARGE_VALIDATOR) rather than relying on prior_access_state recorded at T4 entry. If a payment reversal invalidated the entitlement during BLOCKED_BY_SUPPLY, T5b correctly resolves to BLOCKED even if prior_access_state was ENABLED. prior_access_state is no longer used for T5a/T5b resolution; current payment truth is authoritative.
 
 ### T6: Payment Reversal
 
@@ -261,6 +267,22 @@ N/A — this OS has no orthogonal behavioral dimensions. All behavior is governe
 
 **Commercial boundary:** Entitlement extension is a customer-side access fairness mechanism. It extends the period during which internet access is available. It is not a billing recomputation, refund, credit, or commercial adjustment. No money moves. No invoice changes. The customer's paid amount remains unchanged; only the access window extends.
 
+### T8: Connection Deactivation (CAEO Record Closure)
+
+| Field | Value |
+|-------|-------|
+| **From State** | CAEO_STATE_ENABLED, CAEO_STATE_BLOCKED, or CAEO_STATE_BLOCKED_BY_SUPPLY |
+| **To State** | [Terminal — CAEO record closed and archived] |
+| **Trigger** | CL_DEACTIVATION_INITIATED (from CL OS) |
+| **Condition** | CAEO record exists for this connection |
+| **Evaluation Window** | Immediate — on event consumption |
+| **Human Role** | None |
+| **Irreversibility** | Irreversible — CAEO record is closed. If the connection is later reactivated (new CL lifecycle), a new CAEO record is instantiated via T1/T1-edge. |
+
+**On closure:** CAEO record is archived with final state, final entitlement timestamps, and cumulative disruption data. No further state transitions are possible on this record. Downstream consumers receive a final CAEO_ACCESS_STATE_CHANGED with new_state indicating record closure.
+
+**Scope boundary:** T8 closes the CAEO record only. It does not affect payment truth, entitlement validity in the payment domain, or any other OS. If the customer has remaining entitlement when the connection deactivates, that entitlement remains in the payment domain for potential use on a future connection activation (governed by payment/commercial rules, not CAEO).
+
 ### Transition Summary Diagram
 
 ```
@@ -280,11 +302,15 @@ N/A — this OS has no orthogonal behavioral dimensions. All behavior is governe
                      BLOCKED_BY_SUPPLY
                                |
                         T5a    |    T5b
-                    (entitled) | (expired)
+                 (re-verified  | (re-verified
+                  entitled)    |  expired/reversed)
                                |
                      ENABLED  or  BLOCKED
                     (with T7 extension check
                      at both T2 and T5b)
+
+         T8 (CL_DEACTIVATION_INITIATED)
+         Any state -> [CAEO record closed]
 ```
 
 ---
@@ -334,19 +360,24 @@ N/A — this OS has no orthogonal behavioral dimensions. All behavior is governe
 
 ```
 --- READS-FROM ---
-SOURCE:            CL OS v1.1
+SOURCE:            CL OS v1.5
 STATE/EVENT ID:    CL_CONNECTION_ACTIVATED (Fact)
 USED FOR:          CAEO record instantiation + initial resolved state determination (T1 / T1-edge)
 DEPENDENCY TYPE:   Trigger
 
-SOURCE:            CL OS v1.1
+SOURCE:            CL OS v1.5
 STATE/EVENT ID:    CL_CONNECTION_PAUSED (Fact)
 USED FOR:          Supply loss detection — triggers T4 (any -> BLOCKED_BY_SUPPLY)
 DEPENDENCY TYPE:   Trigger
 
-SOURCE:            CL OS v1.1
+SOURCE:            CL OS v1.5
 STATE/EVENT ID:    CL_CONNECTION_ACTIVATED (activation_source = RECHARGE_CONFIRMED)
 USED FOR:          Supply restoration detection — triggers T5a/T5b
+DEPENDENCY TYPE:   Trigger
+
+SOURCE:            CL OS v1.5
+STATE/EVENT ID:    CL_DEACTIVATION_INITIATED (Fact)
+USED FOR:          Connection deactivation detection — triggers T8 (CAEO record closure)
 DEPENDENCY TYPE:   Trigger
 
 SOURCE:            CUSTOMER_RECHARGE_VALIDATOR (named system surface)
@@ -369,7 +400,7 @@ DEPENDENCY TYPE:   Trigger
 
 ```
 --- WRITES-TO ---
-TARGET:            SR OS v1.0 (SRS)
+TARGET:            SR OS v1.4 (SRS)
 TRIGGER ID:        CAEO_ACCESS_STATE_CHANGED
 TRIGGERED BY:      Any CAEO state transition
 EFFECT:            SR OS receives CAEO resolved access state as mandatory classification
@@ -378,12 +409,12 @@ EFFECT:            SR OS receives CAEO resolved access state as mandatory classi
                    determine final category based on complaint content, customer-reported
                    symptoms, and other signals.
 
-TARGET:            Visibility OS v1.2 (RMS)
+TARGET:            Visibility OS v1.4 (RMS)
 TRIGGER ID:        CAEO_ACCESS_STATE_CHANGED
 TRIGGERED BY:      Any CAEO state transition
 EFFECT:            Customer app renders correct service status and captive portal state
 
-TARGET:            Visibility OS v1.2 (RMS)
+TARGET:            Visibility OS v1.4 (RMS)
 TRIGGER ID:        CUSTOMER_ENTITLEMENT_EXTENDED
 TRIGGERED BY:      T7 (extension applied)
 EFFECT:            Customer app shows updated plan end date
@@ -393,7 +424,7 @@ EFFECT:            Customer app shows updated plan end date
 
 CUSTOMER_RECHARGE_VALIDATOR is a new named system surface (parallel to RECHARGE_VALIDATOR). It has no state store. It bridges the payment gateway into the canonical event bus.
 
-**Architectural rationale:** CUSTOMER_RECHARGE_VALIDATOR exists because Payment & Settlement OS v1.4 (PS) governs CSP-side settlement money only and does not own customer recharge truth — customer payment receipt, entitlement timestamps, or customer-side reversals. No existing service in the RA has authority over customer payment events. A dedicated canonicalization surface is the minimum viable upstream for CAEO without creating a full Customer Billing Service prematurely.
+**Architectural rationale:** CUSTOMER_RECHARGE_VALIDATOR exists because Payment & Settlement OS v3.0 (PS) governs CSP-side settlement money only and does not own customer recharge truth — customer payment receipt, entitlement timestamps, or customer-side reversals. No existing service in the RA has authority over customer payment events. A dedicated canonicalization surface is the minimum viable upstream for CAEO without creating a full Customer Billing Service prematurely.
 
 **Canonicalization-only constraint:** CUSTOMER_RECHARGE_VALIDATOR performs format validation and canonical event emission only. It does not compute entitlement timestamps, plan durations, or reversal eligibility. Those are payment gateway truths passed through, not computed. If business logic beyond canonicalization is ever needed, a full Customer Billing Service must be created — the validator surface must not absorb business logic incrementally.
 
@@ -431,9 +462,9 @@ A BLOCKED customer on an ACTIVE connection does not affect the CSP's SLA measure
 
 ### INV-CAEO-05: No CSP Compensation Impact
 
-Customer recharge events do not affect CSP entitlement, CONNECTION_ENTITLEMENT credit, bonus tiers, or settlement amounts. CSP economics are governed entirely by CSP recharge (Compensation OS v1.8). Customer money and CSP money are structurally separate.
+Customer recharge events do not affect CSP entitlement, CONNECTION_ENTITLEMENT credit, bonus tiers, or settlement amounts. CSP economics are governed entirely by CSP recharge (Compensation OS v2.3). Customer money and CSP money are structurally separate.
 
-**Anchor:** Compensation OS v1.8 — CONNECTION_ENTITLEMENT triggered by verified 30-day CSP recharge only.
+**Anchor:** Compensation OS v2.3 — CONNECTION_ENTITLEMENT triggered by verified 30-day CSP recharge only.
 
 ### INV-CAEO-06: Entitlement Preservation Through Supply Interruption
 
@@ -471,6 +502,8 @@ Entitlement extension is a customer-side access fairness mechanism. It extends t
 
 When simultaneous or near-simultaneous events arrive (e.g., CUSTOMER_RECHARGE_EXPIRED and CL_CONNECTION_PAUSED in the same processing window), CAEO resolves final state using current CL OS supply truth after applying the full concurrent event set — not raw event arrival order. Specifically: when CL OS state is PAUSED, resolved access state is BLOCKED_BY_SUPPLY regardless of entitlement status. CAEO must read authoritative CL OS state at resolution time, not assume state from the triggering event alone.
 
+**Payment reversal during BLOCKED_BY_SUPPLY (B-CA-1 fix):** In v1.0, a payment reversal arriving while in BLOCKED_BY_SUPPLY had no transition path — T6 requires from-state ENABLED, and prior_access_state recorded at T4 entry would go stale. v1.1 fixes this: T5a and T5b now re-verify entitlement from payment truth at supply restoration rather than relying on prior_access_state. A payment reversal during BLOCKED_BY_SUPPLY is correctly resolved at T5b (supply restoration -> BLOCKED) because payment truth shows no valid entitlement.
+
 **Anchor:** INV-CAEO-08 (Dual Truth, Single Experience) — resolved state depends on both inputs evaluated together, not sequentially.
 
 ### INV-CAEO-12: Idempotency and Replay Safety
@@ -500,7 +533,7 @@ This OS is customer-facing, not CSP-facing. CSPs do not receive state change com
 
 ## §11 Partner-Facing Policy Surface
 
-N/A — this OS does not generate CSP-visible communication or CSP-facing policy. CSPs are not informed of individual customer access states. CSP recharge and customer recharge are separate domains. CSP operational surface area is governed by Visibility OS v1.2 and CL OS v1.1.
+N/A — this OS does not generate CSP-visible communication or CSP-facing policy. CSPs are not informed of individual customer access states. CSP recharge and customer recharge are separate domains. CSP operational surface area is governed by Visibility OS v1.4 and CL OS v1.5.
 
 If future product requirements surface CSP visibility into customer recharge patterns (e.g., for retention purposes), this section will be amended. Until then: strict separation.
 
@@ -510,12 +543,12 @@ If future product requirements surface CSP visibility into customer recharge pat
 
 This OS does NOT:
 
-- **Define connection lifecycle** — CL OS v1.1 authority. CAEO reads CL OS state but never writes to it.
+- **Define connection lifecycle** — CL OS v1.5 authority. CAEO reads CL OS state but never writes to it.
 - **Define CSP recharge validation** — RECHARGE_VALIDATOR authority. CAEO has no visibility into or authority over CSP recharge events.
-- **Define CSP economics** — Compensation OS v1.8 authority. Customer recharge has zero effect on CSP payout.
-- **Define SLA measurement or scope** — Quality OS v1.8 authority. CAEO does not write to Quality OS and does not assert measurement scope changes. Any Quality scope effects from supply state changes are CL OS / Quality OS business.
-- **Define complaint classification logic** — SR OS v1.0 authority. CAEO provides resolved access state as a mandatory classification input; SR OS retains sole authority over final complaint categorization.
-- **Define device management** — Asset Custody OS v1.4 authority. Captive portal enforcement is a device-level action triggered by CAEO, but device state management is ACS territory.
+- **Define CSP economics** — Compensation OS v2.3 authority. Customer recharge has zero effect on CSP payout.
+- **Define SLA measurement or scope** — Quality OS v1.12 authority. CAEO does not write to Quality OS and does not assert measurement scope changes. Any Quality scope effects from supply state changes are CL OS / Quality OS business.
+- **Define complaint classification logic** — SR OS v1.4 authority. CAEO provides resolved access state as a mandatory classification input; SR OS retains sole authority over final complaint categorization.
+- **Define device management** — Asset Custody OS v1.8 authority. Captive portal enforcement is a device-level action triggered by CAEO, but device state management is ACS territory.
 - **Define customer billing or payment processing** — CUSTOMER_RECHARGE_VALIDATOR / payment gateway authority. CAEO consumes payment truth; it does not validate money or compute entitlement timestamps.
 - **Define customer pricing, plan structure, or plan duration** — Product and commercial authority. CAEO receives entitlement end_timestamps from upstream; it does not compute plan math.
 - **Define captive portal content or UX** — Product authority. CAEO triggers captive portal activation/deactivation; portal content is a product decision.
@@ -662,8 +695,8 @@ Authority limited to the three events below. Any expansion requires formal amend
   connection_id:           UUID      (required)
   customer_id:             UUID      (required)
   previous_state:          enum      (required — ENABLED, BLOCKED, BLOCKED_BY_SUPPLY)
-  new_state:               enum      (required — ENABLED, BLOCKED, BLOCKED_BY_SUPPLY)
-  transition_id:           string    (required — T1, T1-edge, T2, T3, T4, T5a, T5b, T6)
+  new_state:               enum      (required — ENABLED, BLOCKED, BLOCKED_BY_SUPPLY, CLOSED)
+  transition_id:           string    (required — T1, T1-edge, T2, T3, T4, T5a, T5b, T6, T8)
   trigger_event:           string    (required — the upstream event that caused this transition)
   entitlement_end:         timestamp (nullable — null if no active entitlement)
   supply_state:            enum      (required — ACTIVE, PAUSED — CL OS state at time of transition)
@@ -694,8 +727,8 @@ Authority limited to the three events below. Any expansion requires formal amend
 
 | P# | Parameter | OS | Tier | Default | Range | Description |
 |---|---|---|---|---|---|---|
-| TBD | P_CAEO_GRACE_WINDOW | CAEO v1.0 | Operational | 0 seconds | 0-3600 seconds | Duration after entitlement expiry before captive portal activates. 0 = immediate enforcement. |
-| TBD | P_CAEO_EXTENSION_THRESHOLD | CAEO v1.0 | Operational | 1800 seconds (30 min) | 60-86400 seconds | Minimum cumulative supply disruption duration to trigger entitlement extension. Below this threshold, no extension is granted. |
+| TBD | P_CAEO_GRACE_WINDOW | CAEO v1.1 | Operational | 0 seconds | 0-3600 seconds | Duration after entitlement expiry before captive portal activates. 0 = immediate enforcement. |
+| TBD | P_CAEO_EXTENSION_THRESHOLD | CAEO v1.1 | Operational | 1800 seconds (30 min) | 60-86400 seconds | Minimum cumulative supply disruption duration to trigger entitlement extension. Below this threshold, no extension is granted. |
 
 **Proposed parameter count change:** +2 parameters. Final count confirmed at SPR amendment lock.
 
@@ -709,7 +742,7 @@ Authority limited to the three events below. Any expansion requires formal amend
 
 | Service | Implements | State Domain | Wave |
 |---|---|---|---|
-| Customer Access Entitlement Service (CAES) | CAEO v1.0 | Resolved customer access state per connection (3 states, 8 transitions incl. T1-edge) | [Assign at build planning] |
+| Customer Access Entitlement Service (CAES) | CAEO v1.1 | Resolved customer access state per connection (3 states + terminal closure, 9 transitions incl. T1-edge and T8) | [Assign at build planning] |
 
 ### Proposed New Named System Surface
 
@@ -732,12 +765,12 @@ Authority limited to the three events below. Any expansion requires formal amend
 | ID | Description | Owner | Blocking? |
 |---|---|---|---|
 | OI-CAEO-01 | ~~CUSTOMER_RECHARGE_VALIDATOR spec~~ **RESOLVED:** CRV-SPEC-01 v1.0 produced and locked concurrently. Defines payment gateway bridge, canonicalization rules, expiry mechanism, event emission logic. | SD / Founder | Resolved |
-| OI-CAEO-02 | SR OS v1.0 amendment — add CAEO_ACCESS_STATE_CHANGED as reads-from dependency (mandatory classification input, not sole classifier). SR OS classification engine authority over final categorization must be preserved in amendment wording. | Founder | Yes — blocks SR OS integration |
-| OI-CAEO-03 | Visibility OS v1.2 amendment — add CAEO_ACCESS_STATE_CHANGED and CUSTOMER_ENTITLEMENT_EXTENDED as consumer events for customer app rendering. | Founder | Yes — blocks customer app |
+| OI-CAEO-02 | SR OS v1.4 amendment — add CAEO_ACCESS_STATE_CHANGED as reads-from dependency (mandatory classification input, not sole classifier). SR OS classification engine authority over final categorization must be preserved in amendment wording. | Founder | Yes — blocks SR OS integration |
+| OI-CAEO-03 | Visibility OS v1.4 amendment — add CAEO_ACCESS_STATE_CHANGED and CUSTOMER_ENTITLEMENT_EXTENDED as consumer events for customer app rendering. | Founder | Yes — blocks customer app |
 | OI-CAEO-04 | Captive portal enforcement mechanism — CAEO emits access intent (CAEO_TRIGGER_BLOCK_ACCESS / CAEO_TRIGGER_ENABLE_ACCESS); a device/network enforcement layer must execute the actual traffic blocking and captive portal rendering on the NetBox. Define this layer — may be an ACS extension, a separate enforcement surface, or a device management spec. CAEO must not issue device commands directly. | SD / Tech | Yes — blocks core lever |
 | OI-CAEO-05 | Customer app status rendering spec — define the exact UI states, Hindi copy, and transitions that correspond to CAEO resolved access states. Product decision, not OS decision. | Product | No — non-blocking for OS lock |
-| OI-CAEO-06 | Navigation Guide update — add CAEO for customer access questions. CL OS v1.1 no amendment needed. | Founder | No |
-| OI-CAEO-07 | Quality OS v1.8 — confirm that CL OS PAUSED connections (which cause CAEO BLOCKED_BY_SUPPLY) are handled correctly in Quality measurement scope. This is a CL/Quality interface question, not a CAEO authority question. | Founder | No — clarification only |
+| OI-CAEO-06 | Navigation Guide update — add CAEO for customer access questions. CL OS v1.5 no amendment needed. | Founder | No |
+| OI-CAEO-07 | Quality OS v1.12 — confirm that CL OS PAUSED connections (which cause CAEO BLOCKED_BY_SUPPLY) are handled correctly in Quality measurement scope. This is a CL/Quality interface question, not a CAEO authority question. | Founder | No — clarification only |
 
 ---
 
@@ -775,7 +808,9 @@ Authority limited to the three events below. Any expansion requires formal amend
 | Version | Date | Change | Author |
 |---|---|---|---|
 | v1.0 | 2026-03-19 | Initial release. 13 OSTF sections. 3 states (ENABLED, BLOCKED, BLOCKED_BY_SUPPLY), 7 transitions + T1-edge, 4 levers, 12 invariants, 5 trade-offs. Extension mechanism with absolute time threshold. CUSTOMER_RECHARGE_VALIDATOR as named system surface (CRV-SPEC-01 produced concurrently). Grace window parameter (default 0). 5 proposed ESR events, 2 proposed SPR parameters, 1 proposed service (CAES), 1 proposed named system surface. 2 consultant review rounds (15 fixes total). LOCKED by Founder. | Satyam (Founder Lock) |
+| v1.1 | 2026-04-06 | Reconciliation amendment pass. **B-CA-1:** T5a/T5b now re-verify entitlement from payment truth at supply restoration instead of relying on prior_access_state recorded at T4 entry. Fixes INV-CAEO-11 gap where payment reversal during BLOCKED_BY_SUPPLY had no transition path and prior_access_state went stale. **B-CA-2:** Added T8 (Connection Deactivation) — consumes CL_DEACTIVATION_INITIATED from CL OS, closes and archives the CAEO record. Added CL_DEACTIVATION_INITIATED to reads-from contract. Cross-OS version references updated: CL OS v1.1 -> v1.4, Payment & Settlement OS v1.4 -> v3.0. | Satyam (Founder Lock) |
+| v1.2 | 2026-04-06 | Round 3 reconciliation mechanical fixes. (1) Added CLOSED to CAEO_ACCESS_STATE_CHANGED new_state enum (Appendix A) — terminal state emitted on T8 connection deactivation. (2) Added audit-trail-only note to T4 prior_access_state recording — post B-CA-1, this field is not used in T5a/T5b resolution; retained for audit only. (3) Added explicit note to T3: CUSTOMER_RECHARGE_CONFIRMED during BLOCKED_BY_SUPPLY is a no-op for state transitions; entitlement is re-verified at supply restoration (T5a/T5b). | Satyam + Claude |
 
 ---
 
-*Customer Access Entitlement OS v1.0 — LOCKED — March 19, 2026 — Wiom Internal*
+*Customer Access Entitlement OS v1.2 — LOCKED — April 6, 2026 — Wiom Internal*

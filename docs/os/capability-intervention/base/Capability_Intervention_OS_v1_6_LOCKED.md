@@ -1,9 +1,9 @@
-# Capability Intervention OS v1.3 (LOCKED)
+# Capability Intervention OS v1.6 (LOCKED)
 
 **Wave:** 3
-**Status:** LOCKED — March 23, 2026 (base: v1.2 LOCKED March 23, 2026)
-**Depends On:** Enforcement OS v1.6, Quality OS v1.10, Compensation OS v1.9, Demand & Allocation OS v1.4, Exit OS v1.7
-**Depended On By:** Exit OS v1.6 (CI_EXIT_RECOMMENDED signal), D&A OS v1.2 (routing taper events), Quality OS v1.8 (verification criteria), Enforcement OS v1.5 (RESET_CLEARED event)
+**Status:** LOCKED — April 6, 2026 (base: v1.4 LOCKED April 6, 2026)
+**Depends On:** Enforcement OS v1.9, Quality OS v1.12, Compensation OS v2.3, Demand & Allocation OS v1.7, Exit OS v1.10
+**Depended On By:** Exit OS v1.10 (CI_EXIT_RECOMMENDED signal), D&A OS v1.7 (routing taper events), Quality OS v1.12 (verification criteria), Enforcement OS v1.9 (RESET_CLEARED event)
 **Architecture Reference:** Wiom System Architecture Reference v1.1.4 — this OS sits in the Authority Stack (L2), governs the CSP recovery lifecycle between enforcement trigger and exit recommendation.
 
 ---
@@ -199,6 +199,11 @@ INTERVENTION_ACTIVE
   |     CI_EXIT_RECOMMENDED emitted to Exit OS -> record closed
   |     (T5 takes priority over T4 when both true in same invocation)
   |
+  |-- P_CI_WALLCLOCK_FALLBACK_HOURS elapsed with no QUAL_ event (T6)
+  |     -> CI_EXIT_RECOMMENDED
+  |     exit_reason = QUALITY_SIGNAL_TIMEOUT
+  |     CI_EXIT_RECOMMENDED emitted to Exit OS -> record closed
+  |
   |-- Voluntary exit initiated by CSP -> CI_TERMINATED_BY_EXIT
         CI_TERMINATED_BY_EXIT emitted -> record closed
 
@@ -225,6 +230,7 @@ After P_CI_MAX_RELAPSES (2):
 | INTERVENTION_ACTIVE -> CI_EXIT_RECOMMENDED (T4) | QUAL_STATE_AT_RISK received | consecutive_at_risk_cycles > P189; current_state = INTERVENTION_ACTIVE; T5 not triggered in same invocation | CI_EXIT_RECOMMENDED emitted to Exit OS with exit_reason = AT_RISK_PERSISTENCE_EXCEEDED. Record closed — terminal. |
 | INTERVENTION_ACTIVE -> CI_EXIT_RECOMMENDED (T5) | Any QUAL_ event received (P188 absolute timer evaluated on each Quality OS cycle) | intervention_duration > P188; current_state = INTERVENTION_ACTIVE | CI_EXIT_RECOMMENDED emitted to Exit OS with exit_reason = INTERVENTION_DURATION_EXCEEDED. Record closed — terminal. T5 takes priority over T4 when both true in same invocation. |
 | [No active record] — new fast-track INTERVENTION_ACTIVE record created | CAPABILITY_RESET_TRIGGERED from Enforcement OS with is_relapse = true | No active record; prior RECOVERY_CONFIRMED within P108 cycles | New fast-track INTERVENTION_ACTIVE record created. is_relapse = true. intervention_window = P109 (shortened). Prior closed record unchanged — never modified. |
+| INTERVENTION_ACTIVE -> CI_EXIT_RECOMMENDED (T6) | P_CI_WALLCLOCK_FALLBACK_HOURS elapsed since last QUAL_ event receipt (or since INTERVENTION_ACTIVE entry if no QUAL_ event received) | current_state = INTERVENTION_ACTIVE; wall_clock_since_last_qual_event > P_CI_WALLCLOCK_FALLBACK_HOURS | CI_EXIT_RECOMMENDED emitted to Exit OS with exit_reason = QUALITY_SIGNAL_TIMEOUT. Record closed — terminal. Ensures INV-CI-13 holds under sustained Quality OS signal failure. |
 | Any active state -> CI_TERMINATED_BY_EXIT | CSP initiates voluntary exit (B1) | Active CI intervention exists for this csp_id | CI state -> CI_TERMINATED_BY_EXIT. CI_TERMINATED_BY_EXIT event emitted. Active taper lifted immediately. Active support disbursements stop. CI records archived. Record closed — terminal. |
 
 ---
@@ -278,7 +284,7 @@ P_CI_MAX_RELAPSES = 2 (hard cap). After second relapse:
 
 **Relapse definition:** CSP completes a CI cycle (metrics recover) -> intervention lifted -> metrics degrade again within P_CI_RELAPSE_MEMORY_WINDOW -> relapse counted.
 
-**Memory window:** P_CI_RELAPSE_MEMORY_WINDOW — how far back to count relapses. After memory window expires without relapse, counter resets. CSP gets clean slate for future degradation.
+**Memory window:** P_CI_RELAPSE_MEMORY_WINDOW = 12 evaluation cycles — how far back to count relapses. After 12 evaluation cycles expire without relapse, counter resets. CSP gets clean slate for future degradation. Unit is evaluation cycles (not wall-clock time).
 
 ---
 
@@ -288,22 +294,21 @@ All parameters must be registered in SPR before backend service build begins. No
 
 | Parameter ID | Name | Description | Tier | Default |
 |---|---|---|---|---|
-| **P101** | at_risk_trigger_cycles | Consecutive AT_RISK cycles before Enforcement OS emits CAPABILITY_RESET_TRIGGERED | Calibration | 2 |
+| **P101** | at_risk_trigger_cycles | Consecutive AT_RISK cycles before Enforcement OS emits CAPABILITY_RESET_TRIGGERED. **Bilateral invariant: P101 <= E02 (Enforcement OS). CI must trigger before exit is possible. Per INV-ENF-15.** | Calibration | 2 |
 | **P102** | routing_exposure_cap_ratio | Maximum ratio of normal routing exposure permitted during INTERVENTION_ACTIVE. Zone-scoped by default. Applies to new connection assignments only — existing active connection base is unaffected. Example: 0.30 = 30% of normal new assignment rate. | Calibration | 0.30 |
 | **P103** | financial_support_cap_ratio | Maximum financial support as ratio of compliant bonus ceiling. financial_support <= P103 x compliant_bonus_ceiling | Calibration | 0.6 |
 | **P104** | financial_support_max_ratio | Maximum allowed value of P103 — hard ceiling on financial support cap | Constitutional | 0.7 |
-| **P105** | intervention_window_cycles | Number of Quality OS evaluation cycles in the standard intervention window | Calibration | 3 |
 | **P106** | recovery_compliant_cycles | Consecutive COMPLIANT cycles required before RECOVERY_CONFIRMED | Calibration | 2 |
 | **P108** | relapse_detection_cycles | Number of cycles after RECOVERY_CONFIRMED within which a new NON_COMPLIANT triggers fast-track | Calibration | 3 |
 | **P109** | fast_track_window_cycles | Shortened intervention window for relapse cases | Calibration | 1 |
 | **P188** | max_intervention_duration_cycles | Absolute maximum number of Quality OS evaluation cycles from INTERVENTION_ACTIVE entry. Does NOT reset on compliant cycles. When `intervention_duration > P188`, CI_EXIT_RECOMMENDED is emitted with `exit_reason = INTERVENTION_DURATION_EXCEEDED`. | Calibration | 12 |
 | **P189** | at_risk_persistence_threshold | Number of consecutive QUAL_STATE_AT_RISK cycles during INTERVENTION_ACTIVE before CI_EXIT_RECOMMENDED is emitted with `exit_reason = AT_RISK_PERSISTENCE_EXCEEDED`. Reset to 0 on any QUAL_STATE_COMPLIANT cycle. | Calibration | 6 |
 | **P_CI_MAX_RELAPSES** | max_relapses | Maximum relapse count before CI_EXIT_RECOMMENDED | Calibration | 2 |
-| **P_CI_RELAPSE_MEMORY_WINDOW** | relapse_memory_window | Time window for counting relapses. After expiry, counter resets. | Calibration | TBD |
+| **P_CI_RELAPSE_MEMORY_WINDOW** | relapse_memory_window | Number of evaluation cycles after last RECOVERY_CONFIRMED within which relapses are counted. After expiry (12 cycles without relapse), counter resets. Unit = evaluation cycles (not time-based). | Calibration | 12 |
+| **P_CI_WALLCLOCK_FALLBACK_HOURS** | wallclock_fallback_hours | Wall-clock fail-safe for INV-CI-13. If no QUAL_ event is received for a csp_id within this many hours, CI OS emits CI_EXIT_RECOMMENDED with exit_reason = QUALITY_SIGNAL_TIMEOUT. Ensures record termination under sustained Quality OS signal failure. | Calibration | TBD |
 
 **Relationship constraints:**
 - P188 ≥ 2 × P106. A CSP must have at least P106 cycles to achieve recovery before the absolute timer can fire. At defaults: P188 = 12 ≥ 2 × 2 = 4. ✓
-- P189 should be ≥ P105 to give the CSP a full standard window of AT_RISK before exit is triggered.
 - P103 is operator-configurable within [0, P104]. P104 is Constitutional-tier — it cannot be changed without OS amendment. This two-tier structure ensures the incentive integrity constraint (financial support always below compliant bonus) is enforced architecturally, not by convention.
 
 **Amendment note (v1.2):** P107 (extension_window_cycles) removed. This parameter governed the PROLONGED_INTERVENTION extension mechanism which no longer exists in the 4-state model. P188 and P189 replace its function with absolute-duration and AT_RISK-persistence exit conditions respectively.
@@ -320,20 +325,20 @@ All parameters must be registered in SPR before backend service build begins. No
 
 | Dependency | What this OS needs from it |
 |---|---|
-| **Enforcement OS v1.5** | CAPABILITY_RESET_TRIGGERED event — authoritative trigger. CI OS emits CI_RECOVERY_CONFIRMED -> Enforcement OS consumes and emits RESET_CLEARED. CI OS does not emit RESET_CLEARED directly. |
-| **Quality OS v1.8** | QUAL_STATE_AT_RISK, QUAL_STATE_NON_COMPLIANT, QUAL_STATE_COMPLIANT — consumed to interpret recovery progress. Quality OS measures independently. CI OS does not register criteria with or modify Quality OS. |
-| **Compensation OS v1.7** | Special disbursement creation — CI OS governs eligibility and cap, emits approval signal, Compensation OS creates the disbursement record. |
-| **D&A OS v1.2** | Routing taper — CI OS emits CI_ROUTING_TAPER_ACTIVE / CI_ROUTING_TAPER_LIFTED (zone-scoped). D&A OS consumes and applies taper to routing exposure. CI OS does not write D&A state directly. |
-| **Exit OS v1.6** | CI_EXIT_RECOMMENDED consumed by Exit OS — initiates exit lifecycle. CI OS does not interact with Exit OS beyond this signal. Voluntary exit triggers CI_TERMINATED_BY_EXIT. |
+| **Enforcement OS v1.9** | CAPABILITY_RESET_TRIGGERED event — authoritative trigger. CI OS emits CI_RECOVERY_CONFIRMED -> Enforcement OS consumes and emits RESET_CLEARED. CI OS does not emit RESET_CLEARED directly. |
+| **Quality OS v1.12** | QUAL_STATE_AT_RISK, QUAL_STATE_NON_COMPLIANT, QUAL_STATE_COMPLIANT — consumed to interpret recovery progress. Quality OS measures independently. CI OS does not register criteria with or modify Quality OS. INV-CI-13 assumes Quality OS signal liveness; wall-clock fallback (P_CI_WALLCLOCK_FALLBACK_HOURS) mitigates signal failure. |
+| **Compensation OS v2.3** | Special disbursement creation — CI OS governs eligibility and cap, emits approval signal, Compensation OS creates the disbursement record. |
+| **D&A OS v1.7** | Routing taper — CI OS emits CI_ROUTING_TAPER_ACTIVE / CI_ROUTING_TAPER_LIFTED (zone-scoped). D&A OS consumes and applies taper to routing exposure. CI OS does not write D&A state directly. |
+| **Exit OS v1.10** | CI_EXIT_RECOMMENDED consumed by Exit OS — initiates exit lifecycle. CI OS does not interact with Exit OS beyond this signal. Voluntary exit triggers CI_TERMINATED_BY_EXIT. |
 
 ### 6.3 Downstream Consumers
 
 | Consumer | What it receives |
 |---|---|
-| **Enforcement OS v1.5** | CI_RECOVERY_CONFIRMED — Enforcement OS consumes and emits RESET_CLEARED to close capability reset posture |
-| **D&A OS v1.2** | CI_ROUTING_TAPER_ACTIVE (zone-scoped), CI_ROUTING_TAPER_LIFTED — routing exposure governance during intervention |
-| **Exit OS v1.6** | CI_EXIT_RECOMMENDED — initiates exit lifecycle |
-| **Compensation OS v1.7** | CI_SUPPORT_DISBURSEMENT_APPROVED — triggers special disbursement record. CI_TERMINATED_BY_EXIT — stop disbursements. |
+| **Enforcement OS v1.9** | CI_RECOVERY_CONFIRMED — Enforcement OS consumes and emits RESET_CLEARED to close capability reset posture |
+| **D&A OS v1.7** | CI_ROUTING_TAPER_ACTIVE (zone-scoped), CI_ROUTING_TAPER_LIFTED — routing exposure governance during intervention |
+| **Exit OS v1.10** | CI_EXIT_RECOMMENDED — initiates exit lifecycle |
+| **Compensation OS v2.3** | CI_SUPPORT_DISBURSEMENT_APPROVED — triggers special disbursement record. CI_TERMINATED_BY_EXIT — stop disbursements. |
 | **RMS** | All CI OS events — CSP capability recovery visibility |
 
 ### 6.4 Non-Dependencies (explicit)
@@ -354,6 +359,7 @@ All parameters must be registered in SPR before backend service build begins. No
 | `QUAL_STATE_COMPLIANT` | Quality OS | Recovery signal. Consumed to count consecutive compliant cycles. |
 | `QUAL_STATE_AT_RISK` | Quality OS | Persistence signal. Consumed during INTERVENTION_ACTIVE to determine AT_RISK persistence vs recovery. |
 | `QUAL_STATE_NON_COMPLIANT` | Quality OS | Failure signal. Consumed during intervention — triggers immediate CI_EXIT_RECOMMENDED. |
+| `QUAL_STATE_INSUFFICIENT_DATA` | Quality OS | Measurement gap signal. Excluded from P101 consecutive cycle counting. Wall-clock fallback (P_CI_WALLCLOCK_FALLBACK_HOURS) serves as fail-safe for prolonged INSUFFICIENT_DATA. |
 | `EXIT_INITIATED` | Exit OS | Voluntary exit trigger. Received while INTERVENTION_ACTIVE. Triggers T7 → CI_TERMINATED_BY_EXIT immediately. Constitutional (P10) — no blocking guards. |
 
 ### 7.2 Outbound Events
@@ -367,7 +373,7 @@ All outbound events are canonical Facts emitted to the event bus. New events to 
 | `CI_ROUTING_TAPER_LIFTED` | D&A OS | RECOVERY_CONFIRMED state entered | intervention_id, csp_id, zone_ids[], lifted_at. partition_key = csp_id |
 | `CI_SUPPORT_DISBURSEMENT_APPROVED` | Compensation OS | Financial support approved during INTERVENTION_ACTIVE | intervention_id, csp_id, support_amount, support_type, approved_at. partition_key = csp_id |
 | `CI_RECOVERY_CONFIRMED` | Enforcement OS, RMS | RECOVERY_CONFIRMED state entered. Enforcement OS consumes and emits RESET_CLEARED — CI OS does not emit RESET_CLEARED directly. | intervention_id, csp_id, consecutive_compliant_cycles, recovery_confirmed_at. partition_key = csp_id |
-| `CI_EXIT_RECOMMENDED` | Exit OS | CI_EXIT_RECOMMENDED state entered | csp_id, intervention_id, exit_reason, intervention_duration_cycles, final_quality_state, recommended_at. partition_key = csp_id |
+| `CI_EXIT_RECOMMENDED` | Exit OS | CI_EXIT_RECOMMENDED state entered | csp_id, intervention_id, exit_reason (enum: NON_COMPLIANT_PERSISTENT, AT_RISK_PERSISTENCE_EXCEEDED, INTERVENTION_DURATION_EXCEEDED, REPEATED_RELAPSE, QUALITY_SIGNAL_TIMEOUT), intervention_duration_cycles, final_quality_state, recommended_at. partition_key = csp_id |
 | `CI_TERMINATED_BY_EXIT` | Exit OS (primary), Enforcement OS (cleanup), Compensation OS (cleanup) | CI intervention terminated because CSP initiated exit | csp_id, ci_intervention_id, termination_reason=VOLUNTARY_EXIT, active_taper_zones (if any), support_disbursed_to_date. partition_key = csp_id |
 
 **CI_TERMINATED_BY_EXIT consumer roles (resolved v1.2):**
@@ -446,7 +452,7 @@ After P_CI_RELAPSE_MEMORY_WINDOW expires without relapse:
 | **INV-CI-10** | A CSP who relapses to NON_COMPLIANT within P108 cycles of RECOVERY_CONFIRMED is fast-tracked through a shortened intervention window (P109). Relapse count tracked against P_CI_MAX_RELAPSES. | Prevents oscillation gaming — a CSP cannot cycle through intervention and recovery indefinitely without genuine improvement. |
 | **INV-CI-11** | CI_RECOVERY_CONFIRMED, CI_EXIT_RECOMMENDED, and CI_TERMINATED_BY_EXIT are mutually exclusive terminal outcomes for a single intervention record. A closed intervention record is never reopened. Relapse after RECOVERY_CONFIRMED creates a new intervention record — the closed record is not altered. | Governance integrity — immutable records are essential for replay integrity and audit. |
 | **INV-CI-12** | All CI OS outbound events use entity_scope = csp and partition_key = csp_id. Intervention is CSP-level governance, not connection-level. | Connections continue to operate independently during CSP intervention. The intervention record is on the CSP, not on individual connections. |
-| **INV-CI-13** | Every intervention record must terminate with exactly one terminal event — either `CI_RECOVERY_CONFIRMED`, `CI_EXIT_RECOMMENDED`, or `CI_TERMINATED_BY_EXIT`. No intervention record may remain open indefinitely. P188 (absolute maximum duration) ensures all records reach a terminal state within a bounded number of evaluation cycles. | Prevents dangling intervention records that cannot be replayed or audited. An open record with no terminal outcome is a governance failure. |
+| **INV-CI-13** | Every intervention record must terminate with exactly one terminal event — either `CI_RECOVERY_CONFIRMED`, `CI_EXIT_RECOMMENDED`, or `CI_TERMINATED_BY_EXIT`. No intervention record may remain open indefinitely. P188 (absolute maximum duration) ensures all records reach a terminal state within a bounded number of evaluation cycles. **Assumption:** INV-CI-13 depends on Quality OS signal liveness — P188 advances only on QUAL_ event receipt. If Quality OS signals stop arriving, P188 does not advance and records may stall. **Fail-safe:** P_CI_WALLCLOCK_FALLBACK_HOURS defines a wall-clock fallback timer. If no QUAL_ event is received for a csp_id within P_CI_WALLCLOCK_FALLBACK_HOURS, CI OS emits CI_EXIT_RECOMMENDED with `exit_reason = QUALITY_SIGNAL_TIMEOUT`. This ensures record termination even under sustained signal failure. | Prevents dangling intervention records that cannot be replayed or audited. An open record with no terminal outcome is a governance failure. The wall-clock fallback ensures termination is guaranteed even when the primary cycle-based mechanism (P188) is blocked by upstream signal failure from Quality OS. |
 
 ---
 
@@ -490,11 +496,12 @@ After P_CI_RELAPSE_MEMORY_WINDOW expires without relapse:
 
 | ID | Assumption | Risk if wrong | Mitigation |
 |---|---|---|---|
-| **SA-CI-01** | Enforcement OS v1.5 can emit CAPABILITY_RESET_TRIGGERED with trigger_reason and trigger_source_state as specified in §7.1 | If Enforcement OS cannot emit this event, CI OS never activates | Validate Enforcement OS v1.5 interface contract before build spec lock. May require Enforcement OS amendment note. |
-| **SA-CI-02** | Quality OS v1.8 emits QUAL_STATE_COMPLIANT, QUAL_STATE_AT_RISK, QUAL_STATE_NON_COMPLIANT with csp_id and sla_domain consistently | If Quality OS signals are inconsistent or missing csp_id, recovery measurement breaks | Quality OS v1.8 already locked with COMPLAINT_RESOLUTION_SIGNAL integration. Signal reliability is established. |
-| **SA-CI-03** | Compensation OS v1.7 can create a special disbursement record of type INTERVENTION_SUPPORT, distinct from normal bonus computation and carry-fee records. This type must be identifiable separately so it does not distort CSP earnings analytics. | If Compensation OS cannot model INTERVENTION_SUPPORT type, financial support cannot be implemented without distorting bonus measurement | Validate Compensation OS v1.7 §7 interface before build spec. May require minor Compensation OS amendment to add INTERVENTION_SUPPORT disbursement type. |
-| **SA-CI-04** | D&A OS v1.2 can consume CI_ROUTING_TAPER_ACTIVE (zone-scoped) and apply routing_exposure_cap_ratio to new CSP connection assignment flow per zone | If D&A OS cannot honour the taper signal, routing reduction during intervention cannot be enforced | Validate D&A OS v1.3 amendment before build spec. Routing taper is the most critical operational constraint during intervention. |
-| **SA-CI-05** | compliant_bonus_ceiling is a readable value from Compensation OS at intervention plan assignment time | If this value is not accessible, the financial support cap cannot be computed | Compensation OS v1.7 governs bonus entitlement — the ceiling should be derivable from SPR parameters. Confirm with SD2 before build spec. |
+| **SA-CI-01** | Enforcement OS v1.9 can emit CAPABILITY_RESET_TRIGGERED with trigger_reason and trigger_source_state as specified in §7.1 | If Enforcement OS cannot emit this event, CI OS never activates | Validate Enforcement OS v1.9 interface contract before build spec lock. May require Enforcement OS amendment note. |
+| **SA-CI-02** | Quality OS v1.12 emits QUAL_STATE_COMPLIANT, QUAL_STATE_AT_RISK, QUAL_STATE_NON_COMPLIANT with csp_id and sla_domain consistently | If Quality OS signals are inconsistent or missing csp_id, recovery measurement breaks | Quality OS v1.12 already locked with COMPLAINT_RESOLUTION_SIGNAL integration. Signal reliability is established. |
+| **SA-CI-03** | Compensation OS v2.3 can create a special disbursement record of type INTERVENTION_SUPPORT, distinct from normal bonus computation and carry-fee records. This type must be identifiable separately so it does not distort CSP earnings analytics. | If Compensation OS cannot model INTERVENTION_SUPPORT type, financial support cannot be implemented without distorting bonus measurement | Validate Compensation OS v2.3 §7 interface before build spec. May require minor Compensation OS amendment to add INTERVENTION_SUPPORT disbursement type. |
+| **SA-CI-04** | D&A OS v1.7 can consume CI_ROUTING_TAPER_ACTIVE (zone-scoped) and apply routing_exposure_cap_ratio to new CSP connection assignment flow per zone | If D&A OS cannot honour the taper signal, routing reduction during intervention cannot be enforced | Validate D&A OS v1.7 interface before build spec. Routing taper is the most critical operational constraint during intervention. |
+| **SA-CI-05** | compliant_bonus_ceiling is a readable value from Compensation OS at intervention plan assignment time | If this value is not accessible, the financial support cap cannot be computed | Compensation OS v2.3 governs bonus entitlement — the ceiling should be derivable from SPR parameters. Confirm with SD2 before build spec. |
+| **SA-CI-06** | Quality OS v1.12 delivers QUAL_STATE_ signals with bounded latency. INV-CI-13 depends on signal liveness — P188 advances only on QUAL_ event receipt. | If Quality OS signals stop arriving indefinitely, intervention records stall and INV-CI-13 (no indefinitely open records) is violated. | P_CI_WALLCLOCK_FALLBACK_HOURS wall-clock fail-safe added in v1.4. If no QUAL_ event is received within the fallback window, CI OS emits CI_EXIT_RECOMMENDED with exit_reason = QUALITY_SIGNAL_TIMEOUT. |
 
 ---
 
@@ -569,7 +576,9 @@ RECOVERY_CONFIRMED [record closed]
 
 **Mode:** CI OS is in INTERVENTION_ACTIVE state but Quality OS signals stop arriving for a csp_id (service disruption, telemetry failure).
 
-**Response:** P188 (max_intervention_duration_cycles) advances only on QUAL_ event receipt — it is a cycle counter, not a wall-clock timer. During a signal gap, P188 does not advance. Signal gaps are treated as telemetry or infrastructure incidents; ops alerting is the governance mechanism. No separate grace rule, no reset, no wall-clock fallback timer. When signals resume, P188 evaluation continues from where it left off. Ops notified of signal gap via system alert (LOG_QUALITY_SIGNAL_GAP).
+**Response:** P188 (max_intervention_duration_cycles) advances only on QUAL_ event receipt — it is a cycle counter, not a wall-clock timer. During a signal gap, P188 does not advance. Signal gaps are treated as telemetry or infrastructure incidents; ops alerting is the governance mechanism. No separate grace rule, no reset. When signals resume, P188 evaluation continues from where it left off. Ops notified of signal gap via system alert (LOG_QUALITY_SIGNAL_GAP).
+
+**Wall-clock fallback (v1.4):** P_CI_WALLCLOCK_FALLBACK_HOURS defines a wall-clock fail-safe. If no QUAL_ event is received for a csp_id within P_CI_WALLCLOCK_FALLBACK_HOURS of the last received QUAL_ event (or of INTERVENTION_ACTIVE entry if no QUAL_ event has been received), CI OS emits CI_EXIT_RECOMMENDED with `exit_reason = QUALITY_SIGNAL_TIMEOUT`. This ensures INV-CI-13 (no indefinitely open records) holds even under sustained Quality OS signal failure. The fallback is a safety net — it does not replace P188 cycle-based semantics for normal operation.
 
 ### 12.3 Compensation OS Unavailable for Disbursement
 
@@ -598,20 +607,36 @@ Non-terminal state rollback (INTERVENTION_ACTIVE -> no record): permitted only i
 | v1.0 | March 15, 2026 | LOCKED | Final governance cleanup. Transition map RESET_CLEARED emitter corrected (CI OS -> Enforcement OS chain explicit). INV-CI-13 trailing text removed. Recurrence diagram shows new-record model explicitly. taper_cap_percentage -> routing_exposure_cap_ratio. |
 | v1.1 | March 19, 2026 | LOCKED | Amendment: (1) Zone-scoped taper per BDN-CI-01 — scope_type + zone_ids[] on taper events, P102 zone-scoped by default. (2) Bounded rehabilitation per BDN-CI-02 — P_CI_MAX_RELAPSES=2, P_CI_RELAPSE_MEMORY_WINDOW, INV-CI-08 updated. (3) Voluntary exit supersedes CI per BDN-CI-03 — CI_TERMINATED_BY_EXIT state and event, deterministic unwind, INV-CI-09 added. (4) P101<=E02 bilateral invariant confirmed. |
 | v1.3 | March 23, 2026 | LOCKED | Amendment (Satyam, March 23, 2026): (1) EXIT_INITIATED added to §7.1 inbound events — voluntary exit trigger from Exit OS. Triggers T7 → CI_TERMINATED_BY_EXIT immediately. Constitutional (P10). Closes OI-CI-SPEC-01 in CIS build spec. (2) §12.2 rewritten — P188 cycle-counter semantics clarified. Signal gaps do not advance P188 (cycle counter advances on QUAL_ receipt only). Ops alerting is the gap-governance mechanism. No wall-clock fallback. Option A confirmed. Closes OI-CI-SPEC-03 in CIS build spec. |
+| v1.4 | April 6, 2026 | LOCKED | Reconciliation amendment (Satyam, April 6, 2026): (1) B-CI-1: P_CI_RELAPSE_MEMORY_WINDOW set to 12 evaluation cycles. Unit confirmed as evaluation cycles (not time-based). §4.6 and §5 updated. (2) B-CI-2: P105 (intervention_window_cycles) removed — dead parameter, orphaned after v1.2 architectural change. Deleted from §5 parameter table and relationship constraints. (3) B-CI-3: INV-CI-13 updated to document assumption that it depends on Quality OS signal liveness. Wall-clock fallback parameter P_CI_WALLCLOCK_FALLBACK_HOURS added as fail-safe for sustained signal failure (exit_reason = QUALITY_SIGNAL_TIMEOUT). §12.2 updated with fallback mechanism. P_CI_WALLCLOCK_FALLBACK_HOURS added to §5. (4) Upstream dependency versions updated: Enforcement OS v1.6→v1.7, Quality OS v1.10→v1.11. |
+| v1.5 | April 6, 2026 | LOCKED | Round 3 reconciliation mechanical fixes. (1) Added T6 wall-clock fallback transition to §4.2 transition map and §4.3 transition rules: INTERVENTION_ACTIVE -> CI_EXIT_RECOMMENDED on P_CI_WALLCLOCK_FALLBACK_HOURS timer expiry, exit_reason = QUALITY_SIGNAL_TIMEOUT. T6 was defined in §12.2 and §5 (v1.4) but missing from the formal transition map and transition rules table. (2) Added QUALITY_SIGNAL_TIMEOUT to the exit_reason enum in CI_EXIT_RECOMMENDED event definition (§7.2). |
+| v1.6 | April 7, 2026 | LOCKED | **Cross-OS audit fixes (LOCKED decisions).** (S1-A) QUAL_STATE_INSUFFICIENT_DATA added to §7.1 Inbound Events — excluded from P101 consecutive cycle counting, wall-clock fallback serves as fail-safe for prolonged INSUFFICIENT_DATA. (S2-5) P101 <= E02 bilateral invariant constraint reference added to §5 parameter table P101 row per INV-ENF-15. |
 | v1.2 | March 23, 2026 | LOCKED | Architectural upgrade: 6-state window model → 4-state absolute-duration model. Changes: (1) CAPABILITY_RESET state removed — merged into INTERVENTION_ACTIVE entry (§4.1, §4.2, §4.3, §11.1, §12.4). (2) PROLONGED_INTERVENTION state removed — P188/P189 replace its function (§4.1, §4.2, §4.3, §9.2). (3) CAPABILITY_RESET→INTERVENTION_ACTIVE transition removed — entry to INTERVENTION_ACTIVE is now direct on CAPABILITY_RESET_TRIGGERED (§4.2, §4.3). (4) INTERVENTION_ACTIVE→PROLONGED_INTERVENTION transition removed (§4.2, §4.3). (5) PROLONGED_INTERVENTION→CI_EXIT_RECOMMENDED transition removed (§4.2, §4.3). (6) P107 (extension_window_cycles) removed from §5 parameter table. (7) INV-CI-07 replaced — now governs absolute duration via P188, replaces prior extension-window invariant (§8). (8) CI_INTERVENTION_EXTENDED event removed from §7.2 outbound events and deregistered from ESR (OI-CI-05 updated). (9) P188 (max_intervention_duration_cycles, default=12, constraint P188≥2×P106) added to §5. (10) P189 (at_risk_persistence_threshold, default=6) added to §5. (11) T4/T5 simultaneous evaluation rule added to §4.3. (12) NON_COMPLIANT immediate exit semantics added to §4.3. (13) State table replaced with 4-state table in §4.1. (14) INV-CI-07 replaced with absolute-duration invariant in §8. (15) CI_TERMINATED_BY_EXIT consumer list resolved with rationale in §7.2. (16) CI_ROUTING_TAPER_ACTIVE trigger updated from CAPABILITY_RESET state to INTERVENTION_ACTIVE state in §7.2. (17) CI_RESET_STARTED removed from §7.2 outbound events entirely — superseded by item (27). (18) INV-CI-02 updated — CAPABILITY_RESET state reference removed, INTERVENTION_ACTIVE only (§8). (19) INV-CI-13 updated — P107/extension reference replaced with P188 (§8). (20) §9.2 updated to reflect absolute-duration trade-off. (21) OI-CI-05 updated — CI_INTERVENTION_EXTENDED removed from ESR scope. (22) OI-CI-06 updated — P188 and P189 added to SPR scope, P107 removed. (23) OI-CI-08 resolved — P188 vs RECOVERY_CONFIRMED priority: RECOVERY_CONFIRMED wins (Satyam, March 23, 2026). (24) P188 vs RECOVERY_CONFIRMED priority rule added to §4.3. (25) Terminal event precedence ordering (5-level) added to §4.3. (26) Adversarial test §11.4 added — simultaneous P188 and RECOVERY_CONFIRMED trigger, asserts RECOVERY_CONFIRMED wins. (27) CI_RESET_STARTED removed from §7.2 outbound events and deregistered from ESR — CI_INTERVENTION_PLAN_ASSIGNED is the single INTERVENTION_ACTIVE entry event; prior consumers redirected. (28) Terminal event precedence rewritten in §4.3 — NON_COMPLIANT bypass stated separately; 3-level precedence for COMPLIANT/AT_RISK cycles only. (29) CI_TERMINATED_BY_EXIT consumer roles clarified in §7.2 — Exit OS primary (lifecycle owner); Enforcement OS and Compensation OS for side-effect cleanup only. |
 
 ### Open Items
 
 | OI | Description | Blocking? | Owner |
 |---|---|---|---|
-| OI-CI-01 | Enforcement OS v1.5 interface — validate CAPABILITY_RESET_TRIGGERED can be emitted with trigger_reason and trigger_source_state as specified. May require Enforcement OS amendment note. | Yes — blocks lock | SD2 + Enforcement OS owner |
-| OI-CI-02 | Compensation OS v1.7 — validate special disbursement record type exists or can be added via amendment. | Yes — blocks lock | SD2 + Compensation OS owner |
-| OI-CI-03 | D&A OS v1.3 amendment — validate CI_ROUTING_TAPER_ACTIVE consumed (zone-scoped) and routing_exposure_cap_ratio applied. | Yes — blocks lock | SD2 |
+| OI-CI-01 | Enforcement OS v1.9 interface — validate CAPABILITY_RESET_TRIGGERED can be emitted with trigger_reason and trigger_source_state as specified. May require Enforcement OS amendment note. | Yes — blocks lock | SD2 + Enforcement OS owner |
+| OI-CI-02 | Compensation OS v2.3 — validate special disbursement record type exists or can be added via amendment. | Yes — blocks lock | SD2 + Compensation OS owner |
+| OI-CI-03 | D&A OS v1.7 — validate CI_ROUTING_TAPER_ACTIVE consumed (zone-scoped) and routing_exposure_cap_ratio applied. | Yes — blocks lock | SD2 |
 | OI-CI-04 | compliant_bonus_ceiling readability — confirm derivable from Compensation OS. | Yes — blocks lock | SD2 |
 | OI-CI-05 | ESR registration — register all CI OS canonical events. CI_INTERVENTION_EXTENDED removed (deregistered — no anchor state in 4-state model). CI_RESET_STARTED removed (deregistered — CI_INTERVENTION_PLAN_ASSIGNED is the single INTERVENTION_ACTIVE entry event; any prior consumers must redirect). CI_TERMINATED_BY_EXIT confirmed registered. Emitter = CIS. All partition_key = csp_id. | Yes — blocks lock | ESR owner + SD2 |
-| OI-CI-06 | SPR registration — P101 through P106, P108, P109 (P107 removed in v1.2), plus P_CI_MAX_RELAPSES, P_CI_RELAPSE_MEMORY_WINDOW, P188, and P189 must be registered before build spec. | Yes — blocks build spec | SD2 |
-| OI-CI-07 | Enforcement OS amendment — CAPABILITY_RESET_TRIGGERED is a new canonical event. Must be added to Enforcement OS v1.5 interface contract. | Yes — blocks lock | SD2 + Enforcement OS owner |
+| OI-CI-06 | SPR registration — P101 through P106, P108, P109 (P105 removed in v1.4, P107 removed in v1.2), plus P_CI_MAX_RELAPSES, P_CI_RELAPSE_MEMORY_WINDOW, P_CI_WALLCLOCK_FALLBACK_HOURS, P188, and P189 must be registered before build spec. | Yes — blocks build spec | SD2 |
+| OI-CI-07 | Enforcement OS amendment — CAPABILITY_RESET_TRIGGERED is a new canonical event. Must be added to Enforcement OS v1.9 interface contract. | Yes — blocks lock | SD2 + Enforcement OS owner |
 | OI-CI-08 | P188 vs RECOVERY_CONFIRMED priority — RESOLVED (Satyam, March 23, 2026). RECOVERY_CONFIRMED wins. When QUAL_STATE_COMPLIANT causes consecutive_compliant_cycles >= P106 in the same handler invocation where intervention_duration >= P188 also becomes true, RECOVERY_CONFIRMED takes priority. CI_RECOVERY_CONFIRMED emitted; CI_EXIT_RECOMMENDED not emitted. P188 prevents indefinite intervention, not successful recovery achieved within the allowed window. Rule added to §4.3. Adversarial test added to §11.4. | CLOSED | Satyam + SD2 |
+
+---
+
+## Residue Check — v1.4 Amendment
+
+### P105 Removal (B-CI-2)
+
+**`P105`**
+- §5 parameter table: row deleted. ✓ Removed.
+- §5 relationship constraints: "P189 should be ≥ P105" line deleted. ✓ Removed.
+- §13 v1.4 change log: documented removal. ✓ Resolved.
+- OI-CI-06: updated to note "P105 removed in v1.4". ✓ Resolved.
+- **Zero unresolved hits.**
 
 ---
 
@@ -661,4 +686,4 @@ The following strings were searched across the full document before finalising t
 
 ---
 
-*Capability Intervention OS v1.3 — LOCKED — March 23, 2026 — Wiom Internal*
+*Capability Intervention OS v1.6 — LOCKED — April 6, 2026 — Wiom Internal*

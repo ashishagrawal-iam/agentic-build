@@ -1,11 +1,11 @@
-# Support & Resolution OS v1.2
+# Support & Resolution OS v1.4
 
 **Wave:** 3
 **Status:** LOCKED
-**Lock Date:** March 23, 2026
+**Lock Date:** April 6, 2026
 **Draft Date:** March 15, 2026
-**Depends On:** Connection Lifecycle OS v1.3, Quality OS v1.10, Demand & Allocation OS v1.4, Enforcement OS v1.6, CAEO v1.0
-**Depended On By:** Quality OS v1.7 (Service Resolution domain — consumes COMPLAINT_RESOLUTION_SIGNAL)
+**Depends On:** Connection Lifecycle OS v1.5, Quality OS v1.12, Demand & Allocation OS v1.7, Enforcement OS v1.9, CAEO v1.2
+**Depended On By:** Quality OS v1.12 (Service Resolution domain — consumes COMPLAINT_RESOLUTION_SIGNAL)
 **Architecture Reference:** Wiom System Architecture Reference v1.1.4 — this OS sits in the Authority Stack (L2), governs the complaint lifecycle from intake to resolution signal.
 
 ---
@@ -81,7 +81,7 @@ This OS is the sole structural authority for the service complaint lifecycle. It
 |---|---|---|
 | Customer requests (plan change, shifting, name update) | Not a complaint — no service-resolution truth produced | Request Handling flow spec |
 | Informational queries (billing questions, plan queries) | Not a complaint — no CSP task created, no SLA signal | Request Handling flow spec |
-| CSP behaviour complaints | Integrity signal — Enforcement OS territory | Enforcement OS v1.5 |
+| CSP behaviour complaints | Integrity signal — Enforcement OS territory | Enforcement OS v1.9 |
 
 ### 2.4 Intake Channels in Scope (v1)
 
@@ -105,7 +105,7 @@ This OS does NOT:
 - **Route CSP allocation** — D&A OS authority. This OS creates a task and routes it to a named CSP — it does not make allocation decisions about which CSP should serve a connection going forward.
 - **Calculate SLA scores** — Quality OS authority. This OS emits COMPLAINT_RESOLUTION_SIGNAL. Quality OS decides what that signal means for SLA state.
 - **Determine compensation** — Compensation OS authority.
-- **Trigger enforcement** — Enforcement OS authority. Complaint patterns are signals that Enforcement OS may act on; this OS does not trigger enforcement actions.
+- **Trigger enforcement** — Enforcement OS authority. Enforcement OS does not read from SR OS directly — Quality OS mediates. Complaint resolution signals reach Enforcement only via Quality OS pattern detection. **(B-SR-6)**
 - **Govern request handling** — separate flow spec.
 
 ### 2.6 Executor Model
@@ -161,7 +161,7 @@ Each complaint has exactly one canonical state at any time.
 | **CLOSED** | COMPLAINT_RESOLUTION_SIGNAL emitted to Quality OS. Terminal state. | Yes |
 | **UNRESOLVABLE** | Complaint cannot be resolved. COMPLAINT_RESOLUTION_SIGNAL emitted with resolution_outcome = UNRESOLVABLE + unresolvable_reason. | Yes |
 | **REDIRECTED** | Complaint entered channel but classified as REQUEST. Redirected to Request Handling flow. No COMPLAINT_RESOLUTION_SIGNAL emitted. Complaint record retained in analytics. | Yes |
-| **RECLASSIFIED_TO_PLATFORM** | New intermediate transfer state. CSP diagnoses router fault (Wiom-owned hardware), system confirms via device diagnostics, replacement confirmation, or system-verifiable signal. Immediately creates platform ownership and closes CSP ownership. Not a holding state. Complaint continues under platform executor. | No |
+| **RECLASSIFIED_TO_PLATFORM** | New intermediate transfer state. CSP diagnoses router fault (Wiom-owned hardware), system confirms via device diagnostics, replacement confirmation, or system-verifiable signal. Immediately creates platform ownership and closes CSP ownership. Not a holding state. Transitions to ASSIGNED with executor_type = PLATFORM. **(B-SR-1)** | No |
 
 **State count: 10.**
 
@@ -181,7 +181,7 @@ ASSIGNED --> ESCALATED (complaint resolution clock >= P91 or P92, OR P_SR_RESPON
   |     [Tier 0: first response missed — FIRST_RESPONSE_MISSED emitted]
   |     [Tier 1: CSP supervisor — escalation intervention timer P93 starts]
   |     [Tier 2: platform takes ownership — escalation intervention timer P93 resets]
-  |     [Auto-handoff: if P_SR_RESPONSE_WINDOW + P_SR_ESCALATION_WINDOW elapsed without action]
+  |     [Auto-handoff: if P_SR_RESPONSE_WINDOW + P_SR_ESCALATION_WINDOW elapsed without action -> ASSIGNED under new executor (B-SR-3)]
   |                 |
   +-----------------+
         |
@@ -198,9 +198,10 @@ ASSIGNED --> ESCALATED (complaint resolution clock >= P91 or P92, OR P_SR_RESPON
       RESOLVED --> CLOSED (COMPLAINT_RESOLUTION_SIGNAL emitted)
 
 ASSIGNED/ESCALATED --> RECLASSIFIED_TO_PLATFORM (router fault confirmed within P_SR_RECLASS_WINDOW)
-      RECLASSIFIED_TO_PLATFORM --> continues as platform-owned complaint
+      RECLASSIFIED_TO_PLATFORM --> ASSIGNED (executor_type = PLATFORM) [B-SR-1]
 
 INTAKE --> UNRESOLVABLE (CONNECTION_INACTIVE)
+CLASSIFIED --> UNRESOLVABLE (CONNECTION_INACTIVE) [B-SR-2]
 ASSIGNED --> UNRESOLVABLE (explicit unresolvable condition)
 ESCALATED --> UNRESOLVABLE (P95 escalation count exhausted)
 PENDING_VERIFICATION --> UNRESOLVABLE (CONNECTION_INACTIVE during verification)
@@ -220,7 +221,7 @@ PENDING_VERIFICATION --> UNRESOLVABLE (CONNECTION_INACTIVE during verification)
 | ASSIGNED -> ESCALATED (Tier 0) | P_SR_RESPONSE_WINDOW elapsed without any logged action from assigned CSP | current_state = ASSIGNED; no first response within P_SR_RESPONSE_WINDOW | FIRST_RESPONSE_MISSED emitted. escalation_count += 1. State -> ESCALATED. |
 | ASSIGNED -> ESCALATED (Tier 1) | Complaint resolution clock >= P91 or P92 | current_state = ASSIGNED; complaint_resolution_clock_elapsed >= P91 (SERVICE_ISSUE/SYSTEM_ANOMALY) or P92 (INSTALLATION_DEFECT) | Tier 1 escalation: CSP supervisor notified. Escalation intervention timer starts at P93. Complaint resolution clock continues uninterrupted. |
 | ESCALATED -> ESCALATED (Tier 2) | Escalation intervention timer >= P93 after Tier 1 | escalation_tier = 1; escalation_intervention_timer_elapsed >= P93 | Platform executor takes ownership. CSP task explicitly closed (status = CLOSED_BY_ESCALATION). New platform task created and assigned to Platform executor. escalation_tier = 2. Escalation intervention timer resets. |
-| Auto-handoff | P_SR_RESPONSE_WINDOW + P_SR_ESCALATION_WINDOW elapsed without action after escalation | No response from escalated CSP | If alternate CSP exists: TASK_AUTO_REASSIGNED (new CSP, fresh response SLA). If no alternate: PLATFORM_TAKEOVER_INITIATED. Original CSP keeps the miss. |
+| Auto-handoff | P_SR_RESPONSE_WINDOW + P_SR_ESCALATION_WINDOW elapsed without action after escalation | No response from escalated CSP | If alternate CSP exists: TASK_AUTO_REASSIGNED (new CSP, fresh response SLA). Complaint returns to ASSIGNED under new executor. **(B-SR-3)** If no alternate: PLATFORM_TAKEOVER_INITIATED — complaint returns to ASSIGNED with executor_type = PLATFORM. **(B-SR-3)** Original CSP keeps the miss. |
 | ESCALATED -> PENDING_VERIFICATION | Executor confirms resolution | Resolution confirmation received through any escalation path | verification_started_at recorded. Sequential verification begins: telemetry check first (P98), customer prompt if inconclusive. |
 | ASSIGNED -> PENDING_VERIFICATION | Executor confirms resolution | Resolution confirmation received from executor | verification_started_at recorded. Sequential verification begins: telemetry check first (P98), customer prompt if inconclusive. |
 | PENDING_VERIFICATION -> RESOLVED | Telemetry confirms active data flow | Telemetry signal confirms within P98 window | resolution_outcome = RESOLVED, verification_method = SYSTEM_VERIFIED, resolved_at recorded. verification_latency = verified_at - verification_started_at. |
@@ -229,9 +230,11 @@ PENDING_VERIFICATION --> UNRESOLVABLE (CONNECTION_INACTIVE during verification)
 | PENDING_VERIFICATION -> ESCALATED | Customer denies resolution | Customer denial received within P97 | Re-enters ESCALATED. escalation_tier incremented. Complaint resolution clock continues. Escalation intervention timer starts. |
 | RESOLVED -> CLOSED | COMPLAINT_RESOLUTION_SIGNAL emitted successfully | Signal confirmed delivered to Quality OS | closed_timestamp recorded |
 | ASSIGNED/ESCALATED -> RECLASSIFIED_TO_PLATFORM | CSP diagnoses router fault (Wiom-owned hardware). System confirms via device diagnostics, replacement confirmation, or system-verifiable signal. | Reclassification within P_SR_RECLASS_WINDOW from original ASSIGNED timestamp. CSP self-declaration alone is insufficient. | (1) COMPLAINT_RECLASSIFIED_TO_PLATFORM emitted. (2) CSP task closes as DIAGNOSED_NOT_CSP. (3) Platform task opens for device replacement/repair. (4) Quality OS correction: same-window -> remove from CSP set; window closed -> credit in next window (forward-effective per DA-08). |
+| RECLASSIFIED_TO_PLATFORM -> ASSIGNED | Reclassification processing complete | Complaint in RECLASSIFIED_TO_PLATFORM state; platform task created | Complaint transitions to ASSIGNED with executor_type = PLATFORM. New platform task assigned. Complaint resolution clock continues uninterrupted. **(B-SR-1)** |
 | ASSIGNED -> UNRESOLVABLE | Explicit unresolvable condition triggered | unresolvable_reason condition met | COMPLAINT_RESOLUTION_SIGNAL emitted with resolution_outcome = UNRESOLVABLE + unresolvable_reason |
 | ESCALATED -> UNRESOLVABLE | Escalation count exhausted | escalation_count >= P95 | COMPLAINT_RESOLUTION_SIGNAL emitted, unresolvable_reason = MAX_ESCALATION_REACHED |
 | PENDING_VERIFICATION -> UNRESOLVABLE | Connection deactivated during verification | CL_CONNECTION_DEACTIVATED received | COMPLAINT_RESOLUTION_SIGNAL emitted, unresolvable_reason = CONNECTION_INACTIVE |
+| CLASSIFIED -> UNRESOLVABLE | Connection deactivated while in CLASSIFIED state | CL_CONNECTION_DEACTIVATED received while in CLASSIFIED | COMPLAINT_RESOLUTION_SIGNAL emitted, unresolvable_reason = CONNECTION_INACTIVE. **(B-SR-2)** |
 | INTAKE -> UNRESOLVABLE | Connection deactivated before classification | CL_CONNECTION_DEACTIVATED received while in INTAKE | COMPLAINT_RESOLUTION_SIGNAL emitted, unresolvable_reason = CONNECTION_INACTIVE |
 
 **Reopening rule:** When a customer reports the same issue after complaint closure:
@@ -273,10 +276,10 @@ All parameters must be registered in SPR before backend service build begins. No
 | **P99** | max_contact_attempts | Maximum attempts to contact customer for verification before UNRESOLVABLE with unresolvable_reason = CUSTOMER_UNREACHABLE | Calibration | 3 |
 | **P100** | max_routing_retry_attempts | Maximum routing retry attempts before escalating a routing failure to ESCALATED state | Operational | 3 |
 | **P_SR_TIE_WINDOW** | tie_break_window | Maximum timestamp difference treated as simultaneous for resolution vs escalation | Operational | <= 1 second |
-| **P_SR_RECLASS_WINDOW** | reclassification_window | Maximum time from ASSIGNED for reclassification from SERVICE_ISSUE to SYSTEM_ANOMALY (router fault). After expiry, attribution is final. | Operational | 24-48 hours |
-| **P_SR_REOPEN_WINDOW** | reopen_lineage_window | Time from resolution timestamp within which a repeat report on same connection + same primary class is treated as a reopen (not new complaint) | Operational | 24 hours (max 48h) |
-| **P_SR_RESPONSE_WINDOW** | first_response_sla | Time from ASSIGNED for CSP to perform any logged action (accept/ack/start/contact). Not resolution — liveness. | Operational | 20-30 minutes |
-| **P_SR_ESCALATION_WINDOW** | escalation_handoff_window | Time after FIRST_RESPONSE_MISSED before auto-reassignment or platform takeover | Operational | 20-30 minutes |
+| **P_SR_RECLASS_WINDOW** | reclassification_window | Maximum time from ASSIGNED for reclassification from SERVICE_ISSUE to SYSTEM_ANOMALY (router fault). After expiry, attribution is final. | Operational | 48 hours **(B-SR-4)** |
+| **P_SR_REOPEN_WINDOW** | reopen_lineage_window | Time from resolution timestamp within which a repeat report on same connection + same primary class is treated as a reopen (not new complaint) | Operational | 48 hours **(B-SR-4)** |
+| **P_SR_RESPONSE_WINDOW** | first_response_sla | Time from ASSIGNED for CSP to perform any logged action (accept/ack/start/contact). Not resolution — liveness. | Operational | 1 hour **(S1-3, v1.4)** |
+| **P_SR_ESCALATION_WINDOW** | escalation_handoff_window | Time after FIRST_RESPONSE_MISSED before auto-reassignment or platform takeover | Operational | 48 hours **(B-SR-4)** |
 | **P_SR_MAX_HANDOFF_COUNT** | max_auto_reassignment_attempts | Maximum auto-reassignment attempts before platform takeover is mandatory | Operational | 2 |
 
 **Note on P91/P92:** Resolution SLA window differs by primary class. SERVICE_ISSUE and SYSTEM_ANOMALY share the same window. INSTALLATION_DEFECT has a longer window reflecting physical site visit scheduling. Both are Calibration-tier.
@@ -297,19 +300,19 @@ All parameters must be registered in SPR before backend service build begins. No
 
 | Dependency | What this OS needs from it |
 |---|---|
-| **CL OS v1.1** | connection_id, connection state (ACTIVE/PAUSED/DEACTIVATED) for routing decisions and UNRESOLVABLE trigger |
-| **D&A OS v1.2** | Indirect context only. SRS reads csp_id from CLS connection record (populated after D&A OS emits ALLOCATION_ACCEPTED). SRS does not query D&A OS directly. OI-SR-02 closed on this basis. |
-| **Quality OS v1.7** | Service Resolution domain — consumes COMPLAINT_RESOLUTION_SIGNAL |
-| **Enforcement OS v1.5** | This OS does not depend on Enforcement OS directly — but resolution signals feed Enforcement pattern detection |
-| **CAEO v1.0** | CAEO_ACCESS_STATE_CHANGED — resolved customer access state (ENABLED/BLOCKED/BLOCKED_BY_SUPPLY). Mandatory classification input — informs complaint context. SR OS classification engine retains sole authority over final categorization. |
+| **CL OS v1.5** | connection_id, connection state (ACTIVE/PAUSED/DEACTIVATED) for routing decisions and UNRESOLVABLE trigger |
+| **D&A OS v1.7** | Indirect context only. SRS reads csp_id from CLS connection record (populated after D&A OS emits ALLOCATION_ACCEPTED). SRS does not query D&A OS directly. OI-SR-02 closed on this basis. |
+| **Quality OS v1.12** | Service Resolution domain — consumes COMPLAINT_RESOLUTION_SIGNAL |
+| **Enforcement OS v1.9** | This OS does not depend on Enforcement OS directly. Quality OS mediates the relationship — Enforcement OS does not read from SR OS. The only path is: COMPLAINT_RESOLUTION_SIGNAL → Quality OS → Enforcement OS. **(B-SR-6)** |
+| **CAEO v1.2** | CAEO_ACCESS_STATE_CHANGED — resolved customer access state (ENABLED/BLOCKED/BLOCKED_BY_SUPPLY). Mandatory classification input — informs complaint context. SR OS classification engine retains sole authority over final categorization. |
 
 ### 6.3 Downstream Consumers
 
 | Consumer | What it receives |
 |---|---|
-| **Quality OS v1.7** | COMPLAINT_RESOLUTION_SIGNAL per closed complaint |
-| **CL OS v1.1** | RESTORATION_TASK_CREATED (signals that a restore task exists for this connection) |
-| **D&A OS v1.2** | COMPLAINT_TASK_ASSIGNED (signals that a CSP has a complaint task — affects routing load) |
+| **Quality OS v1.12** | COMPLAINT_RESOLUTION_SIGNAL per closed complaint |
+| **CL OS v1.5** | RESTORATION_TASK_CREATED (signals that a restore task exists for this connection) |
+| **D&A OS v1.7** | COMPLAINT_TASK_ASSIGNED (signals that a CSP has a complaint task — affects routing load) |
 
 ### 6.4 Non-Dependencies (explicit)
 
@@ -442,12 +445,12 @@ Secondary subtypes are maintained in a governed registry. Adding a new subtype r
 |---|---|
 | SERVICE_ISSUE | NO_INTERNET, SLOW_INTERNET, INTERMITTENT_DROPS, FREQUENT_DISCONNECTION, DROPS_IN_SPECIFIC_AREA |
 | INSTALLATION_DEFECT | INCOMPLETE_INSTALLATION, POOR_SIGNAL_QUALITY, DEVICE_NOT_CONFIGURED, CABLE_ISSUE |
-| SYSTEM_ANOMALY | NETWORK_OUTAGE, TELEMETRY_THRESHOLD_BREACH, PLATFORM_DEGRADATION |
+| SYSTEM_ANOMALY | NETWORK_OUTAGE, TELEMETRY_THRESHOLD_BREACH, PLATFORM_DEGRADATION, SUPPLY_BLOCKED |
 
-**CAEO access state as classification context:** SR OS receives CAEO_ACCESS_STATE_CHANGED for every connection with an active complaint or new intake. CAEO state informs classification but does not solely determine it:
-- CAEO = BLOCKED: complaint context shifts to recharge-domain. "No internet" from a BLOCKED customer is likely a recharge issue, not a service issue. Classification engine may route to REDIRECTED (recharge prompt) instead of SERVICE_ISSUE.
-- CAEO = BLOCKED_BY_SUPPLY: complaint context shifts to supply-domain. "No internet" is expected (supply down). Classification engine may suppress CSP task creation.
-- CAEO = ENABLED: normal service-domain classification. Complaint is about service quality on a working connection.
+**CAEO access state as classification context (deterministic per B-SR-5, Cluster 9):** SR OS receives CAEO_ACCESS_STATE_CHANGED for every connection with an active complaint or new intake. CAEO state informs classification deterministically:
+- IF CAEO = BLOCKED THEN classification engine routes to REDIRECTED (recharge prompt). "No internet" from a BLOCKED customer is a recharge issue, not a service issue. No CSP task created.
+- IF CAEO = BLOCKED_BY_SUPPLY THEN classification engine suppresses CSP task creation. "No internet" is expected (supply down). Complaint classified as SYSTEM_ANOMALY with subtype SUPPLY_BLOCKED; routed to platform executor.
+- IF CAEO = ENABLED THEN normal service-domain classification applies. Complaint is about service quality on a working connection.
 
 **Authority preserved:** SR OS classification engine retains sole authority over final complaint category. CAEO state is one input among several (complaint content, customer-reported symptoms, telemetry signals). CAEO does not override classification.
 
@@ -517,7 +520,7 @@ Escalation is system-triggered. No human may trigger escalation manually. No hum
 | Tier 0 (first response) | P_SR_RESPONSE_WINDOW elapsed without any logged action from assigned CSP | Emit FIRST_RESPONSE_MISSED. escalation_count += 1. State -> ESCALATED. |
 | Tier 1 | P91/P92 elapsed without RESOLVED | Supervisor intervention within same CSP. CSP supervisor notified via system alert. Task remains assigned to same CSP. Timer resets per P93. |
 | Tier 2 | P93 elapsed after Tier 1 without RESOLVED | Platform executor (Wiom Network Operations Layer) takes ownership. CSP task explicitly closed (status = CLOSED_BY_ESCALATION). New platform task created and assigned to Platform executor (Wiom NOL). |
-| Auto-handoff | P_SR_RESPONSE_WINDOW + P_SR_ESCALATION_WINDOW elapsed without action after escalation | If alternate CSP exists: TASK_AUTO_REASSIGNED (new CSP, fresh response SLA). If no alternate: PLATFORM_TAKEOVER_INITIATED. Original CSP keeps the miss. |
+| Auto-handoff | P_SR_RESPONSE_WINDOW + P_SR_ESCALATION_WINDOW elapsed without action after escalation | If alternate CSP exists: TASK_AUTO_REASSIGNED (new CSP, fresh response SLA). Complaint returns to ASSIGNED under new executor. **(B-SR-3)** If no alternate: PLATFORM_TAKEOVER_INITIATED — complaint returns to ASSIGNED with executor_type = PLATFORM. **(B-SR-3)** Original CSP keeps the miss. |
 | UNRESOLVABLE | P95 escalation count reached, or explicit UNRESOLVABLE condition triggered | COMPLAINT_RESOLUTION_SIGNAL emitted with resolution_outcome = UNRESOLVABLE + unresolvable_reason. No further escalation. |
 
 **Reassignment rules:**
@@ -670,7 +673,7 @@ Communication content is configurable by product. Trigger events are OS-defined.
 |---|---|---|---|
 | **SA-SR-01** | CSP App can receive complaint tasks and confirm resolution through the same task interface as installation tasks | If task interface is incompatible, CSP task routing breaks | Validate against CSP App design system before build spec lock |
 | **SA-SR-02** | System telemetry pipeline can emit TELEMETRY_ANOMALY_DETECTED events in a format consumable by this OS's intake layer | If telemetry format is incompatible, SYSTEM_ANOMALY intake breaks | Engineering to validate telemetry event format against §7.1 before build |
-| **SA-SR-03** | Quality OS Service Resolution domain is designed to consume COMPLAINT_RESOLUTION_SIGNAL as specified in §7.3 | If Quality OS expects a different signal format, measurement breaks | Quality OS v1.7 interface contract to be validated against §7.3 before lock |
+| **SA-SR-03** | Quality OS Service Resolution domain is designed to consume COMPLAINT_RESOLUTION_SIGNAL as specified in §7.3 | If Quality OS expects a different signal format, measurement breaks | Quality OS v1.12 interface contract to be validated against §7.3 before lock |
 | **SA-SR-04** | D&A OS can provide current CSP assignment for a connection_id at time of task creation | If CSP assignment is not queryable, task routing cannot identify the correct executor | D&A OS §7 interface contract to be checked before build spec |
 | **SA-SR-05** | Platform-detected SYSTEM_ANOMALY events are reliable enough to use as executor override triggers | If telemetry produces false positives, SERVICE_ISSUE complaints are incorrectly routed to Platform executor | False positive rate to be monitored in beta. P94 dedup window reduces noise. |
 | **SA-SR-06** | System telemetry is queryable per connection_id at resolution time — able to confirm active data flow within the P98 verification window | If telemetry cannot confirm at connection level, Step 1 always returns inconclusive — Step 2 (customer verification) governs entirely. SYSTEM_VERIFIED resolutions will be zero until telemetry capability is confirmed. | Engineering to validate telemetry query capability per connection_id before build spec lock. |
@@ -811,6 +814,8 @@ This OS manages complaint records. Rollback means:
 | v1.0 | March 15, 2026 | LOCKED | Initial locked release. 9 states, 18 invariants, 12 SPR parameters (P89-P100). Full 13-section OSTF. Three-layer classification model. Sequential verification (telemetry then customer). Dual clock model. 6 consultant review rounds. PENDING_VERIFICATION state. REQUEST redirect. SRS abbreviation. |
 | v1.1 | March 19, 2026 | LOCKED | (1) Resolution precedence at SLA boundary per BDN-SR-01 -- INV-SR-19, P_SR_TIE_WINDOW added. (2) Subtype collapse documented as accepted trade-off per BDN-SR-02 -- §9.5 added. (3) Router fault reclassification per BDN-SR-03 -- T_RECLASS transition, RECLASSIFIED_TO_PLATFORM state, COMPLAINT_RECLASSIFIED_TO_PLATFORM event, P_SR_RECLASS_WINDOW, INV-SR-20. (4) Ticket reopening lineage per BDN-SR-04 -- reopen rule, P_SR_REOPEN_WINDOW, lineage fields on COMPLAINT_RESOLUTION_SIGNAL, INV-SR-21. (5) Auto-escalation per BDN-SR-05 -- Tier 0 first-response SLA, auto-handoff, FIRST_RESPONSE_MISSED / TASK_AUTO_REASSIGNED / PLATFORM_TAKEOVER_INITIATED events, P_SR_RESPONSE_WINDOW, P_SR_ESCALATION_WINDOW, P_SR_MAX_HANDOFF_COUNT, INV-SR-22. (6) CAEO classification input per OI-CAEO-02 -- CAEO_ACCESS_STATE_CHANGED as mandatory context, classification authority preserved. (7) Global threshold policy per BDN-GLOBAL-01. |
 | v1.2 | March 23, 2026 | LOCKED | **(AMD-SR-01)** §7.2 FIRST_RESPONSE_MISSED: consumer corrected from "Quality OS, Enforcement" to "Quality OS only (advisory pattern signal)". Enforcement OS is NOT a direct consumer per INV-SR-18 — the only valid path from SRS to ES is COMPLAINT_RESOLUTION_SIGNAL → QS pattern detection → ES. §8.4 escalation reassignment note updated to remove direct Enforcement language. **(AMD-SR-02)** §7.2: SRS_HEALTHY_WINDOW_CONFIRMED added as v1 event — emitted at the close of each health evaluation window, consumer = Quality OS SR domain pipeline health gate, entity_scope = system, partition_key = event_id. RESTORATION_TASK_CREATED and COMPLAINT_TASK_ASSIGNED documented as v2-deferred events (CL OS and D&A OS inbound contracts not yet defined). **(AMD-SR-03)** §7.2 COMPLAINT_TASK_CREATED: consumers corrected from "CL OS, D&A OS, RMS" to "projection layer (non-required)". CL OS and D&A OS are not v1 consumers — their paths are replaced by v2-deferred events RESTORATION_TASK_CREATED and COMPLAINT_TASK_ASSIGNED respectively. |
+| v1.3 | April 6, 2026 | LOCKED | Reconciliation amendment pass — 6 decisions applied. **(B-SR-1)** RECLASSIFIED_TO_PLATFORM outbound transition defined explicitly: transitions to ASSIGNED with executor_type = PLATFORM. Transition rule added to §4.2 and §4.3. **(B-SR-2)** CLASSIFIED → UNRESOLVABLE transition added on CL_CONNECTION_DEACTIVATED (CONNECTION_INACTIVE). Added to §4.2 transition map and §4.3 transition rules. **(B-SR-3)** Auto-handoff resulting state clarified: complaint returns to ASSIGNED under new executor (new CSP or platform). Updated in §4.2, §4.3, and §7.6 escalation rules. **(B-SR-4)** Deterministic values set for 4 parameters (48h default pattern): P_SR_RECLASS_WINDOW = 48 hours (was 24-48h), P_SR_REOPEN_WINDOW = 48 hours (was 24h max 48h), P_SR_RESPONSE_WINDOW = 48 hours (was 20-30 min), P_SR_ESCALATION_WINDOW = 48 hours (was 20-30 min). Ranges replaced with single values in §5. **(B-SR-5)** CAEO classification context made deterministic per Cluster 9: replaced "may" language with IF-THEN rules for BLOCKED/BLOCKED_BY_SUPPLY/ENABLED in §7.4. **(B-SR-6)** §2.5 and §6.2 updated to clarify Enforcement OS does not read from SR OS directly — Quality OS mediates the relationship. Enforcement OS amendment tracked separately. |
+| v1.4 | April 6, 2026 | LOCKED | **Round 3 amendment pass (2 changes): (1) S1-3: P_SR_RESPONSE_WINDOW corrected from 48h to 1 hour. Restores Tier 0 -> Tier 1 ordering — Tier 0 first-response check at 1h fires before Tier 1 resolution SLA (P91 at 4h). 48h was a B-SR-4 default pattern error that made Tier 0 fire after Tier 1. (2) SR-F1 (mechanical): SUPPLY_BLOCKED added to Secondary Subtype Registry table under SYSTEM_ANOMALY in §7.4. Already referenced by CAEO classification context (BLOCKED_BY_SUPPLY -> subtype SUPPLY_BLOCKED) but was missing from the governed registry table.** |
 
 ---
 
@@ -846,4 +851,4 @@ This OS manages complaint records. Rollback means:
 
 ---
 
-*Support & Resolution OS v1.2 — LOCKED — March 23, 2026 — Wiom Internal*
+*Support & Resolution OS v1.4 — LOCKED — April 6, 2026 — Wiom Internal*

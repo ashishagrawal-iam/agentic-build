@@ -1,8 +1,8 @@
 WIOM
 Quality OS
-v1.10
+v1.12
 Cluster 2: Integrity & Enforcement  |  OSTF Compliant
-Status: LOCKED  |  Mode: Calibration  |  Effective: March 23, 2026
+Status: LOCKED  |  Mode: Calibration  |  Effective: April 6, 2026
 Parallel lock with: Enforcement & FPV OS
 
 Parameter Table (Calibration Mode)
@@ -30,7 +30,7 @@ Parameters highlighted in yellow throughout the document reference this table by
 | P17-SS | Chronic At Risk Window — Service Stability | If Service Stability domain remains AT_RISK for ≥ P17-SS consecutive evaluation windows, contributes to chronic escalation. High signal density: continuous telemetry justifies shorter window. | [___] windows |
 | P17-SR | Chronic At Risk Window — Service Resolution | If Service Resolution domain remains AT_RISK for ≥ P17-SR consecutive evaluation windows, contributes to chronic escalation. Event-driven but frequent enough for moderate window. | [___] windows |
 | P17-IQ | Chronic At Risk Window — Installation Quality | If Installation Quality domain remains AT_RISK for ≥ P17-IQ consecutive evaluation windows, contributes to chronic escalation. Discrete signal, lower density — longer window to distinguish bad luck from bad practice. Subject to P18 sample minimum. | [___] windows |
-| P17-CE | Chronic At Risk Window — Complaint Experience | If Complaint Experience domain remains AT_RISK for ≥ P17-CE consecutive evaluation windows, contributes to chronic escalation. Customer-facing signal, moderate density. | [___] windows |
+| ~~P17-CE~~ | ~~Chronic At Risk Window — Complaint Experience~~ | REMOVED in v1.11 (B-QU-1): CE domain deferred to v2. P17-CE is structurally inert — no transition thresholds defined for CE. | N/A |
 | P18 | Installation Sample Minimum | Minimum number of installations in an evaluation window required to evaluate Installation Quality domain. If installs < P18, IQ domain evaluation is suspended for that window (state carries forward, window does not count toward P17-IQ). Prevents '1 bad install out of 3' statistical unfairness. | [___] installs |
 | P_QU_TELEMETRY_MIN_COVERAGE | Telemetry Minimum Coverage | Minimum % of telemetry samples required for valid evaluation | 80% |
 | P_QU_MAX_CONTIGUOUS_GAP | Maximum Contiguous Gap | Maximum single contiguous gap before window is invalid regardless of coverage | 2 hours |
@@ -82,7 +82,7 @@ Quality OS evaluates execution across four independent domains. Each domain prod
 | QUAL_DOMAIN_II | Installation Integrity | On-time installation rate, first-install success, verification pass rate. Is the connection set up properly? | CL OS install events: on-time installation rate (P_IQ_ONTIME_RATE), first-install success, verification pass rate. |
 | QUAL_DOMAIN_SS | Service Stability | Uptime, speed, and latency consistency for active connections. Is the internet working? | System telemetry: NetBox uptime pings (P02-P04), speed threshold (P_SS_SPEED_THRESHOLD), latency (P_SS_LATENCY_THRESHOLD). |
 | QUAL_DOMAIN_SR | Service Resolution | Speed and completion of issue resolution when system flags a problem. When something breaks, does the CSP fix it? | SR OS COMPLAINT_RESOLUTION_SIGNAL: resolution time within SLA, unserviced complaints (P_SR_MAX_UNSERVICED), repeat complaints (P_SR_REPEAT_WINDOW), FIRST_RESPONSE_MISSED, reclassification corrections. |
-| QUAL_DOMAIN_CE | Complaint Experience | Customer satisfaction and complaint ratio. How does the customer experience the service? | Customer app rating events (P_CE_RATING_THRESHOLD via CUSTOMER_RATING_SUBMITTED) + complaint volume signals (P_CE_COMPLAINT_RATIO). |
+| QUAL_DOMAIN_CE | Complaint Experience | Customer satisfaction and complaint ratio. How does the customer experience the service? (Deferred to v2, state = NOT_EVALUATED per QU-J2. CE is structurally defined but no transition thresholds are active in v1. Consumers must treat CE domain_state = NOT_EVALUATED and exclude from composite derivation.) | Customer app rating events (P_CE_RATING_THRESHOLD via CUSTOMER_RATING_SUBMITTED) + complaint volume signals (P_CE_COMPLAINT_RATIO). |
 
 **Note:** The Complaint Experience domain is "Complaint Experience" everywhere. Not "Complaint & Customer Experience." Standardized per BDN-QU-04.
 
@@ -97,19 +97,27 @@ Each domain produces one of three states per CSP:
 | QUAL_DOMAIN_STATE_COMPLIANT | Compliant | Domain metrics are within threshold for the current evaluation window [P01]. | No downstream consequence. CSP operates normally in this domain. |
 | QUAL_DOMAIN_STATE_AT_RISK | At Risk | Domain metrics have crossed the At Risk threshold and sustained for the evaluation window [P01]. | Signal sent to composite SLA. Enablement available. No enforcement yet from this domain alone. |
 | QUAL_DOMAIN_STATE_NON_COMPLIANT | Non-Compliant | Domain metrics have crossed the Non-Compliant threshold and sustained for the evaluation window [P01]. | Signal sent to composite SLA. Enablement mandatory. Domain-level truth feeds enforcement. |
+| QUAL_DOMAIN_STATE_INSUFFICIENT_DATA | Insufficient Data | Domain cannot be evaluated due to telemetry failure (coverage < P_QU_TELEMETRY_MIN_COVERAGE or contiguous gap > P_QU_MAX_CONTIGUOUS_GAP). | Domain excluded from composite evaluation. No enforcement consequence. No P17 counter increment. Window does not count toward recovery. See §5.2. |
 
 ### 3.3 Composite SLA States
 
 The composite SLA state is derived from domain states. It is the single truth that downstream OSes consume.
 
+**Canonical Severity Ordering (B-QU-3):** NON_COMPLIANT > AT_RISK > COMPLIANT > INSUFFICIENT_DATA.
+
+**Composite Derivation Rule:** Composite = max severity across evaluated domains, using the canonical severity ordering above. INSUFFICIENT_DATA domains are excluded from composite evaluation. If ALL domains are INSUFFICIENT_DATA, composite = INSUFFICIENT_DATA.
+
 | State ID | Label | Definition | Entry Condition |
 |---|---|---|---|
-| QUAL_STATE_COMPLIANT | Compliant | All domains are Compliant. | All 4 domains = QUAL_DOMAIN_STATE_COMPLIANT |
-| QUAL_STATE_AT_RISK | At Risk | One or more domains have degraded but no domain has reached Non-Compliant. | [P13] or more domains = QUAL_DOMAIN_STATE_AT_RISK AND zero domains = NON_COMPLIANT |
-| QUAL_STATE_NON_COMPLIANT | Non-Compliant | At least one domain is Non-Compliant, multiple domains are At Risk beyond threshold, or chronic At Risk has persisted beyond the applicable domain-specific window. | Any 1 domain = QUAL_DOMAIN_STATE_NON_COMPLIANT OR [P14] domains = AT_RISK simultaneously OR chronic AT_RISK: composite AT_RISK sustained for ≥ min(P17-x) consecutive windows, where P17-x is evaluated per degraded domain. Combining rule: use the minimum P17 among active degraded domains. |
+| QUAL_STATE_COMPLIANT | Compliant | All evaluated domains are Compliant. | All evaluated domains = QUAL_DOMAIN_STATE_COMPLIANT (INSUFFICIENT_DATA domains excluded from evaluation) |
+| QUAL_STATE_AT_RISK | At Risk | One or more evaluated domains have degraded but no domain has reached Non-Compliant. | Max severity across evaluated domains = AT_RISK (at least one domain = QUAL_DOMAIN_STATE_AT_RISK AND zero domains = NON_COMPLIANT). Follows composite derivation rule (max-severity). |
+| QUAL_STATE_NON_COMPLIANT | Non-Compliant | At least one domain is Non-Compliant, or chronic At Risk has persisted beyond the applicable domain-specific window. | Max severity across evaluated domains = NON_COMPLIANT: any 1 domain = QUAL_DOMAIN_STATE_NON_COMPLIANT. OR chronic AT_RISK: composite AT_RISK sustained for ≥ min(P17-x) consecutive windows, where P17-x is evaluated per degraded domain. Combining rule: use the minimum P17 among active degraded domains. |
 | QUAL_STATE_RECOVERY | Recovery | CSP was previously At Risk or Non-Compliant and is returning toward Compliant. Domains improving but recovery window not yet complete. | All domains improved to Compliant thresholds. Recovery window [P10]/[P11] counting. |
+| QUAL_STATE_INSUFFICIENT_DATA | Insufficient Data | All domains are INSUFFICIENT_DATA. No evaluated domain exists. | All domains = INSUFFICIENT_DATA. No composite severity can be derived. |
 
-State Count: 3 domain-level states × 4 domains + 4 composite states. Total primary states = 4 (composite). Within OSTF §4.3 cap of 7.
+**NOT_EVALUABLE_ZERO_BASE Mapping:** NOT_EVALUABLE_ZERO_BASE (§5.4) is a domain-level output produced when active_connections = 0. At composite level, NOT_EVALUABLE_ZERO_BASE maps to INSUFFICIENT_DATA — no connections means no measurement base, which is a superset of insufficient data. When NOT_EVALUABLE_ZERO_BASE and INSUFFICIENT_DATA coexist (0 connections AND telemetry failure), NOT_EVALUABLE_ZERO_BASE wins — no connections means nothing to measure, making telemetry failure moot. See §5.4 merge rule.
+
+State Count: 4 domain-level states (COMPLIANT, AT_RISK, NON_COMPLIANT, INSUFFICIENT_DATA) × 4 domains + 5 composite states. Total primary states = 5 (composite). Within OSTF §4.3 cap of 7.
 
 ---
 
@@ -138,7 +146,7 @@ Before computing any domain score for a CSP in a window:
 
 **Tolerance:** P_QU_TELEMETRY_GAP_TOLERANCE — max tolerated gap occurrences within window (e.g., 3 in 6 cycles).
 
-**Downstream:** INSUFFICIENT_DATA windows are excluded from Enforcement posture computation and Compensation bonus eligibility. They do not count as COMPLIANT or NON_COMPLIANT — they are measurement failures.
+**Downstream:** INSUFFICIENT_DATA windows are excluded from Enforcement posture computation and Compensation bonus eligibility. They do not count as COMPLIANT or NON_COMPLIANT — they are measurement failures. **P17 counters must not increment** for any domain during INSUFFICIENT_DATA windows. Same treatment as ZERO_BASE — counters pause, they do not continue accumulating.
 
 ### 5.3 Mid-Window Deactivation
 
@@ -160,6 +168,8 @@ IF active_connections = 0 for a CSP in an evaluation window → output NOT_EVALU
 - **P17 counters must not increment** for any domain during ZERO_BASE windows.
 - Pre-activation failure governed by D&A (BDN-DA-01), CL (P74/P75). Not Quality.
 
+**Merge Rule — INSUFFICIENT_DATA vs NOT_EVALUABLE_ZERO_BASE (v1.12):** When both conditions coexist for a CSP in the same evaluation window (0 active connections AND telemetry failure), NOT_EVALUABLE_ZERO_BASE wins. Rationale: no connections means nothing to measure — telemetry failure is moot when there is no population to observe. The domain output is NOT_EVALUABLE_ZERO_BASE, not INSUFFICIENT_DATA. At composite level, both map to INSUFFICIENT_DATA (see §3.3 NOT_EVALUABLE_ZERO_BASE Mapping).
+
 ### 5.5 SR Pipeline Health
 
 Quality OS Service Resolution domain requires healthy SR pipeline.
@@ -179,7 +189,7 @@ Full enforcement-grade suppression detection deferred to V2-01 (Sep 2026).
 
 Quality OS emits per-domain signals independently (INV-QUAL-05). When multiple domains breach threshold in the same cycle, Quality OS does NOT merge or blend them. Each domain event is emitted separately.
 
-**Build spec guardrail:** Enforcement OS must deterministically collapse simultaneous domain signals to a single posture. Within performance track, most severe domain state wins. No order-of-arrival dependence. Severity order: NON_COMPLIANT > AT_RISK > COMPLIANT.
+**Build spec guardrail:** Enforcement OS must deterministically collapse simultaneous domain signals to a single posture. Within performance track, most severe domain state wins. No order-of-arrival dependence. Canonical severity ordering per §3.3: NON_COMPLIANT > AT_RISK > COMPLIANT > INSUFFICIENT_DATA.
 
 ### 5.7 SERVICE_RESOLUTION Domain — Measurement Rules
 
@@ -199,7 +209,7 @@ SERVICE_RESOLUTION domain measures CSP-attributed complaint resolution quality u
 
 ## Section 6: System Lever Inventory
 
-Quality OS has a deliberately narrow lever set. Its primary job is truth production, not action. Most consequences are triggered in downstream OSes via cross-OS writes.
+Quality OS has a deliberately narrow lever set. Its primary job is truth production, not action. Downstream OSes subscribe to QUAL_STATE_* events and derive their own consequences.
 
 | Lever ID | Description | Trigger | Scope | Reversibility |
 |---|---|---|---|---|
@@ -209,7 +219,7 @@ Quality OS has a deliberately narrow lever set. Its primary job is truth product
 | QUAL_LEVER_ENABLEMENT_FLAG | Flag CSP for enablement availability (At Risk) or mandatory enablement (Non-Compliant). | Domain state = AT_RISK or NON_COMPLIANT. | Per CSP, per domain. | Flag clears when domain returns to Compliant. |
 | QUAL_LEVER_EVAL_SUSPEND | Suspend domain evaluation when connection count is below minimum [P12]. | Automatic: connection count < [P12]. | Per CSP, per domain. | Evaluation resumes when connection count ≥ [P12]. |
 | QUAL_LEVER_METRIC_PUBLISH | Publish role-appropriate domain metrics to Data Access & Dashboard OS continuously. Payload per domain: (1) current metric value, (2) applicable threshold, (3) trend direction (↑/↓/→). NOT raw telemetry internals, routing math, rank, comparative CSP data, or consequence timing. | Continuous: updates at system-defined cadence (near-real-time or daily). | Per CSP, per domain. Dashboard is primary surface. | N/A — continuous. Visibility is always on. |
-| QUAL_LEVER_VISIBILITY_DELAY | Enforce a delay window [P15] between state change appearing on CSP dashboard and downstream consequence triggers (routing, compensation, enforcement) activating. Creates the self-correction window. | Automatic: on any non-integrity state change. | Per CSP. | N/A. FPV/integrity events bypass this delay. |
+| QUAL_LEVER_VISIBILITY_DELAY | Enforce a delay window [P15] between state change appearing on CSP dashboard and downstream consequence activation by subscribing OSes. Creates the self-correction window. | Automatic: on any non-integrity state change. | Per CSP. | N/A. FPV/integrity events bypass this delay. |
 
 7 levers. Within OSTF §4.5 cap of 10.
 
@@ -273,9 +283,11 @@ Pull Ratio is diagnostic, not punitive. If it drops, the system is failing the C
 |---|---|---|---|---|---|
 | COMPLIANT | AT_RISK | Domain metric crosses At Risk threshold. | Service Stability: uptime < [P03]. Service Resolution: breaches ≥ [P06]. Installation Quality: rework rate ≥ [P08]. | [P01] rolling | None |
 | AT_RISK | NON_COMPLIANT | Domain metric crosses Non-Compliant threshold. | Service Stability: uptime < [P04]. Service Resolution: breaches ≥ [P07]. Installation Quality: rework rate ≥ [P09]. | [P01] rolling | None |
-| AT_RISK (chronic) | NON_COMPLIANT | Composite AT_RISK has persisted beyond the domain-specific chronic window. No domain crossed NON_COMPLIANT threshold, but sustained degradation warrants escalation. | Composite state = AT_RISK for ≥ min(P17-SS, P17-SR, P17-IQ, P17-CE) consecutive evaluation windows, evaluated against degraded domains only. Combining rule: if multiple domains degraded, use minimum P17 among them (multi-domain mediocrity gets shortest tolerance). Counter evaluation: P17 counters are tracked per domain independently. The combining rule references each domain's active counter value, not theoretical window count. If P18 suspended IQ evaluation for several windows, IQ counter will be behind SS counter. P18 guard: IQ evaluation windows where installs < P18 are suspended and do not count toward P17-IQ. | min(P17-x) × [P01] | None — P17 family solved at truth layer to prevent permanent mediocrity plateau |
+| AT_RISK (chronic) | NON_COMPLIANT | Composite AT_RISK has persisted beyond the domain-specific chronic window. No domain crossed NON_COMPLIANT threshold, but sustained degradation warrants escalation. | Composite state = AT_RISK for ≥ min(P17-SS, P17-SR, P17-IQ) consecutive evaluation windows, evaluated against degraded domains only. CE domain excluded from combining rule (deferred to v2 per B-QU-1). Combining rule: if multiple domains degraded, use minimum P17 among them (multi-domain mediocrity gets shortest tolerance). Counter evaluation: P17 counters are tracked per domain independently. The combining rule references each domain's active counter value, not theoretical window count. If P18 suspended IQ evaluation for several windows, IQ counter will be behind SS counter. P18 guard: IQ evaluation windows where installs < P18 are suspended and do not count toward P17-IQ. | min(P17-x) × [P01] | None — P17 family solved at truth layer to prevent permanent mediocrity plateau |
 
-P17 Counter Rule: P17 chronic counters increment only in evaluation windows where composite state is AT_RISK. RECOVERY windows do not count toward P17. If a CSP alternates between AT_RISK and RECOVERY without reaching COMPLIANT, the P17 counter pauses during RECOVERY and resumes on AT_RISK re-entry. Only COMPLIANT resets the counter to zero. Per-domain counter independence: P17 counters are evaluated per domain independently (P17-SS, P17-SR, P17-IQ, P17-CE). The combining rule min(P17-x) references each domain's active counter value, not theoretical window count. If P18 suspends IQ evaluation for several windows, the IQ counter will be behind other domains — this is correct behavior. P17 counters must not increment for any domain during ZERO_BASE windows.
+**P17 Escalation vs Composite Derivation Ordering (v1.12):** At cycle boundary, domain evaluation completes first, then composite derivation runs. P17 chronic escalation is a special case of composite derivation — it evaluates whether the AT_RISK composite state has persisted long enough to escalate to NON_COMPLIANT. Ordering: (1) evaluate all domain states → (2) derive composite state via max-severity → (3) if composite = AT_RISK, evaluate P17 counters → (4) if P17 threshold met, override composite to NON_COMPLIANT → (5) emit final composite state event. P17 escalation cannot fire in the same cycle that composite first becomes AT_RISK — the counter must have accumulated from prior cycles.
+
+P17 Counter Rule: P17 chronic counters increment only in evaluation windows where composite state is AT_RISK. RECOVERY windows do not count toward P17. INSUFFICIENT_DATA windows do not count toward P17 (same treatment as ZERO_BASE per B-QU-2). If a CSP alternates between AT_RISK and RECOVERY without reaching COMPLIANT, the P17 counter pauses during RECOVERY and resumes on AT_RISK re-entry. Only COMPLIANT resets the counter to zero. Per-domain counter independence: P17 counters are evaluated per domain independently (P17-SS, P17-SR, P17-IQ). CE domain excluded from P17 evaluation (deferred to v2 per B-QU-1). The combining rule min(P17-x) references each domain's active counter value, not theoretical window count. If P18 suspends IQ evaluation for several windows, the IQ counter will be behind other domains — this is correct behavior. P17 counters must not increment for any domain during ZERO_BASE or INSUFFICIENT_DATA windows.
 
 Enforcement Interaction: P17-triggered NON_COMPLIANT produces the same QUAL_STATE_NON_COMPLIANT as threshold-breach NON_COMPLIANT. Enforcement OS consumes it identically — E02 consecutive window counter starts on the NON_COMPLIANT state, regardless of cause. No special handling for chronic vs threshold-breach. Same state, same downstream consumption. Enforcement counter reset rule applies: counters reset on COMPLIANT only; RECOVERY freezes count.
 
@@ -290,15 +302,20 @@ Enforcement Interaction: P17-triggered NON_COMPLIANT produces the same QUAL_STAT
 
 | From | To | Trigger | Condition | Human Role |
 |---|---|---|---|---|
-| COMPLIANT | AT_RISK | Domain state(s) degrade. | [P13] or more domains = AT_RISK AND zero domains = NON_COMPLIANT | None |
-| COMPLIANT | NON_COMPLIANT | Domain state(s) degrade severely. | Any 1 domain = NON_COMPLIANT OR [P14] domains = AT_RISK | None |
-| AT_RISK | NON_COMPLIANT | Domain state(s) degrade further. | Any 1 domain = NON_COMPLIANT OR [P14] domains = AT_RISK | None |
-| AT_RISK (chronic) | NON_COMPLIANT | Composite AT_RISK persists beyond domain-specific chronic window. | AT_RISK sustained for ≥ min(P17-SS, P17-SR, P17-IQ, P17-CE) among degraded domains. P18 guard applies to IQ windows. | None |
+| COMPLIANT | AT_RISK | Domain state(s) degrade. | Max severity across evaluated domains = AT_RISK (at least one domain = AT_RISK, zero domains = NON_COMPLIANT). Per composite derivation rule. | None |
+| COMPLIANT | NON_COMPLIANT | Domain state(s) degrade severely. | Max severity across evaluated domains = NON_COMPLIANT (any 1 domain = NON_COMPLIANT). Per composite derivation rule. | None |
+| AT_RISK | NON_COMPLIANT | Domain state(s) degrade further. | Max severity across evaluated domains = NON_COMPLIANT (any 1 domain = NON_COMPLIANT). Per composite derivation rule. | None |
+| AT_RISK (chronic) | NON_COMPLIANT | Composite AT_RISK persists beyond domain-specific chronic window. | AT_RISK sustained for ≥ min(P17-SS, P17-SR, P17-IQ) among degraded domains. CE excluded (deferred to v2 per B-QU-1). P18 guard applies to IQ windows. | None |
 | AT_RISK | RECOVERY | All domains improve to Compliant thresholds. | All domains = COMPLIANT thresholds. Recovery window begins counting. | None |
 | NON_COMPLIANT | RECOVERY | All domains improve to Compliant thresholds. | All domains = COMPLIANT thresholds. Recovery window begins counting. | None |
-| RECOVERY | COMPLIANT | Recovery window completes without regression. | [P10] consecutive compliant windows sustained. No domain regresses during window. | None |
+| RECOVERY | COMPLIANT | Recovery window completes without regression. | [P10] consecutive compliant windows sustained. No domain regresses during window. Recovery counter pauses during INSUFFICIENT_DATA windows (QU-J3) — same treatment as P17 counters per B-QU-2. Counter does not increment or reset; it freezes. Resumes on next evaluable window. | None |
 | RECOVERY | AT_RISK | Domain regresses during recovery window. | Any domain drops below Compliant threshold during recovery. | None |
 | RECOVERY | NON_COMPLIANT | Domain drops to Non-Compliant during recovery. | Any domain reaches NON_COMPLIANT during recovery. | None |
+| INSUFFICIENT_DATA | COMPLIANT | All domains recover from INSUFFICIENT_DATA and all are Compliant. | All domains = COMPLIANT (telemetry restored, all domains evaluated, max-severity = COMPLIANT). | None |
+| INSUFFICIENT_DATA | AT_RISK | Domains recover from INSUFFICIENT_DATA, max-severity = AT_RISK. | At least one domain = AT_RISK, zero domains = NON_COMPLIANT (telemetry restored, composite derivation via max-severity rule). | None |
+| INSUFFICIENT_DATA | NON_COMPLIANT | Domains recover from INSUFFICIENT_DATA, max-severity = NON_COMPLIANT. | At least one domain = NON_COMPLIANT (telemetry restored, composite derivation via max-severity rule). | None |
+
+**INSUFFICIENT_DATA Transitions (QU-J1):** When all domains were INSUFFICIENT_DATA and telemetry/signal is restored, composite transitions directly to the max-severity state across now-evaluated domains. There is no mandatory RECOVERY pass — INSUFFICIENT_DATA is not a degraded state, it is a measurement gap. Max-severity rule applies identically to all outbound transitions from INSUFFICIENT_DATA.
 
 Transition Test: Every transition is system-triggered. No transition has a human decision gate. If the founder is unavailable for 30 days, every transition still fires correctly.
 
@@ -306,25 +323,15 @@ Transition Test: Every transition is system-triggered. No transition has a human
 
 ## Section 8: Consequence Mapping
 
-When composite SLA state changes, Quality OS writes triggers to downstream OSes. Quality OS does not execute consequences — it declares state changes that other OSes consume.
+Quality OS emits composite and domain states via QUAL_STATE_* events. Downstream OSes subscribe to these states and derive their own consequences. Quality OS does not emit named action triggers.
 
-| State Change | Writes To | Trigger ID | Effect |
-|---|---|---|---|
-| COMPLIANT → AT_RISK | Enforcement & FPV OS | QUAL_TRIGGER_PATTERN_WATCH | Enforcement begins pattern monitoring for this CSP. No action yet. |
-| COMPLIANT → AT_RISK | Compensation OS | QUAL_TRIGGER_BONUS_REVIEW | Bonus eligibility flagged for review at next cycle boundary. |
-| ANY → NON_COMPLIANT | Enforcement & FPV OS | QUAL_TRIGGER_ENFORCE_EVAL | Enforcement evaluates whether pattern thresholds are met for system consequence. |
-| ANY → NON_COMPLIANT | Demand & Allocation OS | QUAL_TRIGGER_ROUTING_SIGNAL | Routing exposure moves to TAPERED. (Symbolic — math defined in Allocation OS.) |
-| ANY → NON_COMPLIANT | Compensation OS | QUAL_TRIGGER_BONUS_PAUSE | Bonus eligibility paused. Resumes when state returns to Compliant. |
-| ANY → NON_COMPLIANT | Capability Development OS | QUAL_TRIGGER_ENABLEMENT_MANDATORY | Mandatory enablement activated for degraded domains. |
-| NON_COMPLIANT → RECOVERY | Enforcement & FPV OS | QUAL_TRIGGER_PATTERN_HOLD | Enforcement holds — no new consequences during recovery window. |
-| NON_COMPLIANT → RECOVERY | Demand & Allocation OS | QUAL_TRIGGER_ROUTING_HOLD | Routing exposure held at current level during recovery. No further taper, no expansion. |
-| RECOVERY → COMPLIANT | Demand & Allocation OS | QUAL_TRIGGER_ROUTING_RESTORE | Routing exposure eligible to return to FULL. (Timing per Allocation OS logic.) |
-| RECOVERY → COMPLIANT | Compensation OS | QUAL_TRIGGER_BONUS_RESUME | Bonus eligibility resumes. |
-| RECOVERY → COMPLIANT | Enforcement & FPV OS | QUAL_TRIGGER_PATTERN_CLEAR | Enforcement pattern watch cleared for this CSP. |
-| No change (sustained NON_COMPLIANT) | Exit OS | QUAL_TRIGGER_B1_SIGNAL | Sustained Non-Compliant state feeds B1 viability assessment. (Threshold per Exit OS.) |
-| (Continuous — no state change required) | Data Access & Dashboard OS | QUAL_TRIGGER_METRIC_PUBLISH | Continuous metric visibility: domain values, trend, distance-to-threshold. Role-appropriate per P8. Dashboard is the primary self-correction surface. |
+**v1.11 Amendment (A3):** Section 8 previously declared 12 named triggers (QUAL_TRIGGER_BONUS_REVIEW, QUAL_TRIGGER_BONUS_PAUSE, QUAL_TRIGGER_BONUS_RESUME, QUAL_TRIGGER_PATTERN_WATCH, QUAL_TRIGGER_ENFORCE_EVAL, QUAL_TRIGGER_PATTERN_HOLD, QUAL_TRIGGER_PATTERN_CLEAR, QUAL_TRIGGER_ROUTING_SIGNAL, QUAL_TRIGGER_ROUTING_HOLD, QUAL_TRIGGER_ROUTING_RESTORE, QUAL_TRIGGER_B1_SIGNAL, QUAL_TRIGGER_ENABLEMENT_MANDATORY) written to 6 downstream OSes. None were consumed by any downstream OS — all downstream OSes consume Quality truth via state subscriptions (QUAL_STATE_COMPLIANT, QUAL_STATE_AT_RISK, QUAL_STATE_NON_COMPLIANT, QUAL_STATE_RECOVERY). All 12 named triggers are removed as phantom/dead signals.
 
-Quality OS writes to 6 OSes: Enforcement, Compensation, Demand & Allocation, Capability Development, Exit, Data Access. Exceeds OSTF §7.5 cap of 4. Justified: Quality OS is the truth-production layer — every OS that acts on execution quality depends on it. Data Access is the visibility surface that enables pull.
+**Downstream consumption model:** Downstream OSes (Enforcement, Compensation, Demand & Allocation, Capability Development, Exit, Data Access & Dashboard) subscribe to QUAL_STATE_* events and derive their own consequences from state transitions. Quality OS does not prescribe what consequence a state change produces — that is owned by each consuming OS.
+
+| (Continuous — no state change required) | Data Access & Dashboard OS | QUAL_STATE_* + QUAL_LEVER_METRIC_PUBLISH | Continuous metric visibility: domain values, trend, distance-to-threshold. Role-appropriate per P8. Dashboard is the primary self-correction surface. |
+
+Quality OS writes state events consumed by 6 OSes: Enforcement, Compensation, Demand & Allocation, Capability Development, Exit, Data Access. Exceeds OSTF §7.5 cap of 4. Justified: Quality OS is the truth-production layer — every OS that acts on execution quality depends on it. Data Access is the visibility surface that enables pull.
 
 OSTF §7.5 Compliance: Founder review invoked; exception approved for Quality OS as upstream truth layer. 6 write dependencies are structurally necessary and cannot be reduced without distributing truth production (which creates worse fragility).
 
@@ -347,9 +354,9 @@ Per OSTF system-wide invariant, non-integrity consequences are delayed by [P15] 
 | CSP can access enablement resources. | Bonus eligibility does not pause yet. |
 | Self-correction is possible. | No push notification about consequences. |
 
-After [P15] expires, all downstream triggers fire per Section 8. The delay window is the pull mechanism — it gives truth time to produce self-correction before the system acts.
+After [P15] expires, downstream OSes may act on the state change per their own consequence logic. The delay window is the pull mechanism — it gives truth time to produce self-correction before the system acts.
 
-Exception: FPV / integrity events bypass the visibility delay. QUAL_TRIGGER_B1_SIGNAL (sustained Non-Compliant feeding Exit OS) is not delayed — it is a slow signal that accumulates over multiple evaluation windows, not a single-event trigger.
+Exception: FPV / integrity events bypass the visibility delay. Sustained Non-Compliant state feeding Exit OS is not delayed — it is a slow signal that accumulates over multiple evaluation windows, not a single-event trigger.
 
 P15 Bounding Constraint: P15 must be strictly less than P01 (evaluation window). If P15 ≥ P01, the delay overlaps the evaluation window and consequences can never fire within the same cycle — the system becomes toothless. P15 must also be ≥ one CSP action cycle (time to check dashboard + take one corrective action, e.g. dispatch technician, restart equipment, complete enablement). Design range: P15 = 20–40% of P01.
 
@@ -377,16 +384,18 @@ Note: Some input sources (System Telemetry, Installation Workflow, Customer App)
 
 ### 9.2 Writes-To
 
-See Section 8 (Consequence Mapping) for complete writes-to declarations. Summary:
+See Section 8 (Consequence Mapping) for the state subscription model. Summary:
 
-| Target OS | Trigger Count | Nature |
+Quality OS emits QUAL_STATE_* events. Downstream OSes subscribe and derive consequences. No named action triggers.
+
+| Target OS | Subscription | Nature |
 |---|---|---|
-| Enforcement & FPV OS | 4 triggers | Pattern watch, enforce eval, pattern hold, pattern clear |
-| Compensation OS | 3 triggers | Bonus review, bonus pause, bonus resume |
-| Demand & Allocation OS | 3 triggers | Routing signal (taper), routing hold, routing restore |
-| Capability Development OS | 1 trigger | Mandatory enablement |
-| Exit OS | 1 trigger | B1 viability signal (sustained Non-Compliant) |
-| Data Access & Dashboard OS | 1 continuous | QUAL_TRIGGER_METRIC_PUBLISH: domain metrics, trend, distance-to-threshold. Visibility surface for pull. |
+| Enforcement & FPV OS | QUAL_STATE_* | Subscribes to state transitions. Derives pattern watch, enforcement evaluation, hold, and clear from state changes. |
+| Compensation OS | QUAL_STATE_* | Subscribes to state transitions. Derives bonus review, pause, and resume from state changes. |
+| Demand & Allocation OS | QUAL_STATE_* | Subscribes to state transitions. Derives routing taper, hold, and restore from state changes. |
+| Capability Development OS | QUAL_STATE_* | Subscribes to state transitions. Derives mandatory enablement from NON_COMPLIANT state. |
+| Exit OS | QUAL_STATE_* | Subscribes to sustained NON_COMPLIANT state. Derives B1 viability signal. |
+| Data Access & Dashboard OS | QUAL_STATE_* + QUAL_LEVER_METRIC_PUBLISH | Continuous: domain metrics, trend, distance-to-threshold. Visibility surface for pull. |
 
 Additional outbound events:
 
@@ -395,8 +404,27 @@ Additional outbound events:
 | QUAL_STATE_COMPLIANT | Fact | QS | Explicit assertion of return to compliant quality state per SLA domain. Emitted once per domain per cycle when transitioning from AT_RISK or NON_COMPLIANT back to COMPLIANT. Not emitted for domains already COMPLIANT. Required by RMS Spec v1.0 read-layer assertion boundary rule (RM-06). |
 | QUAL_STATE_AT_RISK | Fact | QS | CSP quality state transitioned to AT_RISK for an SLA domain. |
 | QUAL_STATE_NON_COMPLIANT | Fact | QS | CSP quality state transitioned to NON_COMPLIANT for an SLA domain. |
+| QUAL_STATE_INSUFFICIENT_DATA | Fact | QS | CSP composite quality state transitioned to INSUFFICIENT_DATA (all domains = INSUFFICIENT_DATA). Downstream OSes must exclude from posture computation, bonus eligibility, and pattern counting. |
 | TELEMETRY_RELIABILITY_BREACH | Fact | QS | Telemetry coverage below threshold. Window = INSUFFICIENT_DATA. Consumed by Enforcement (excluded), Compensation (excluded), Visibility ("measurement incomplete"). |
 | COMPLAINT_VOLUME_ANOMALY_FLAG | Fact | QS | Zero complaints where historically non-zero. **Visibility only — must NOT feed Enforcement or Compensation.** |
+| EVALUATION_CYCLE_CLOSED | Fact | QS | Emitted at evaluation cycle close. Contains full cycle results: per-domain states, composite state, all metric values, and cycle metadata. Sole economically authoritative signal — downstream OSes (Compensation, Enforcement) that require cycle-boundary truth consume this event. Added in v1.11 per B-QU-4. |
+
+**EVALUATION_CYCLE_CLOSED Payload Contract (B-QU-4):**
+
+| Field | Type | Required | Source | Notes |
+|---|---|---|---|---|
+| csp_id | String | Yes | Quality OS SLAStateStore | CSP evaluated in this cycle |
+| zone_id | String | Yes | Quality OS SLAStateStore | Zone of assessment |
+| measurement_cycle | String | Yes | Quality OS cycle clock | Cycle identifier |
+| composite_state | Enum: COMPLIANT / AT_RISK / NON_COMPLIANT / RECOVERY / INSUFFICIENT_DATA | Yes | Quality OS §3.3 | Composite SLA state at cycle close |
+| domain_states | Object | Yes | Quality OS §3.2 | Per-domain state: { INSTALLATION_INTEGRITY, SERVICE_STABILITY, SERVICE_RESOLUTION, COMPLAINT_EXPERIENCE } each with state + metric values. **v1.12 (QU-J2):** In v1, COMPLAINT_EXPERIENCE domain_state = NOT_EVALUATED (CE deferred to v2 per B-QU-1). Consumers must ignore NOT_EVALUATED domains when deriving composite state from this payload. NOT_EVALUATED is not INSUFFICIENT_DATA — it means the domain is structurally inactive, not that measurement failed. |
+| cycle_start | ISO-8601 UTC | Yes | Quality OS cycle clock | Cycle window start |
+| cycle_end | ISO-8601 UTC | Yes | Quality OS cycle clock | Cycle window end |
+| assessed_at | ISO-8601 UTC | Yes | Quality OS assessment timestamp | Timestamp of cycle close assessment |
+
+**EVALUATION_CYCLE_CLOSED Emission Rules:** Emitted exactly once per CSP per evaluation cycle, at the close of the evaluation window [P01]. Contains the authoritative final state for the cycle. Downstream OSes that need cycle-boundary truth (e.g., Compensation for bonus eligibility, Enforcement for pattern window counting) consume this event rather than intermediate state transitions.
+
+**Replay behavior:** FACT. Full cycle history can be reconstructed by replaying EVALUATION_CYCLE_CLOSED events in cycle order for a given csp_id.
 
 **QUAL_STATE_COMPLIANT Payload Contract:**
 
@@ -422,16 +450,22 @@ COMPLIANT → AT_RISK         → emit QUAL_STATE_AT_RISK
 AT_RISK   → NON_COMPLIANT   → emit QUAL_STATE_NON_COMPLIANT
 NON_COMPLIANT → COMPLIANT   → emit QUAL_STATE_COMPLIANT
 AT_RISK   → COMPLIANT       → emit QUAL_STATE_COMPLIANT
+RECOVERY  → COMPLIANT       → emit QUAL_STATE_COMPLIANT
+any state → INSUFFICIENT_DATA → emit QUAL_STATE_INSUFFICIENT_DATA
+INSUFFICIENT_DATA → COMPLIANT      → emit QUAL_STATE_COMPLIANT
+INSUFFICIENT_DATA → AT_RISK        → emit QUAL_STATE_AT_RISK
+INSUFFICIENT_DATA → NON_COMPLIANT  → emit QUAL_STATE_NON_COMPLIANT
 ```
 COMPLIANT → COMPLIANT (no transition): no event emitted.
+INSUFFICIENT_DATA → INSUFFICIENT_DATA (no transition): no event emitted.
 
 ### 9.3 Circularity Assessment
 
 | Pair | Direction | Circular? | Mechanism |
 |---|---|---|---|
 | Quality ↔ Enforcement | Quality writes SLA states → Enforcement. Enforcement does NOT write back to Quality. | No | One-directional. Enforcement consumes Quality truth but does not modify it. |
-| Quality ↔ Allocation | Quality writes routing signal → Allocation. Allocation writes connection count → Quality. | Yes | Cycle-breaking: Quality reads connection count as a precondition (P12), not as a state trigger. Allocation reads Quality signals as routing inputs. Different evaluation windows. No same-cycle feedback. |
-| Quality ↔ Compensation | Quality writes bonus triggers → Compensation. Compensation does NOT write back to Quality. | No | One-directional. |
+| Quality ↔ Allocation | Quality writes SLA states → Allocation. Allocation writes connection count → Quality. | Yes | Cycle-breaking: Quality reads connection count as a precondition (P12), not as a state trigger. Allocation reads Quality SLA states as routing inputs. Different evaluation windows. No same-cycle feedback. |
+| Quality ↔ Compensation | Quality writes SLA states → Compensation. Compensation does NOT write back to Quality. | No | One-directional. |
 
 One circular dependency (with Allocation OS). Cycle-breaking mechanism declared: different evaluation purposes, different windows, no real-time feedback.
 
@@ -449,7 +483,7 @@ One circular dependency (with Allocation OS). Cycle-breaking mechanism declared:
 | INV-QUAL-06 | No retroactive state changes. Evaluation applies to the current window. Past states are immutable. | P6: Governance must be forward-effective. |
 | INV-QUAL-07 | Quality OS does not act. It produces truth. Routing, compensation, enforcement, and exit consequences are owned by their respective OSes. | OSTF §12: Non-Goals. |
 | INV-QUAL-08 | Visibility before consequence. For non-integrity state changes, truth must be visible to the CSP (dashboard metric + trend + threshold distance) for [P15] before downstream consequences activate. Self-correction is the primary path. | OSTF VBC System-Wide Invariant. |
-| INV-QUAL-09 | Chronic AT_RISK cannot persist indefinitely. The system must resolve to either COMPLIANT recovery or NON_COMPLIANT chronic escalation within domain-specific P17 windows. No CSP remains in limbo. | P17 family (P17-SS, P17-SR, P17-IQ, P17-CE). Combining rule: minimum among degraded domains. |
+| INV-QUAL-09 | Chronic AT_RISK cannot persist indefinitely. The system must resolve to either COMPLIANT recovery or NON_COMPLIANT chronic escalation within domain-specific P17 windows. No CSP remains in limbo. | P17 family (P17-SS, P17-SR, P17-IQ). CE excluded from combining rule (deferred to v2 per B-QU-1). Combining rule: minimum among degraded domains. |
 | INV-QUAL-10 | Installation Quality domain evaluation is suspended when installation sample count falls below P18 in an evaluation window. Suspended windows do not count toward P17-IQ. Prevents statistical unfairness from low-volume signal. | P18 Installation Sample Minimum. Analogous to P12 connection minimum but domain-specific for IQ. |
 | INV-QU-18 | Telemetry Is Prerequisite. No domain score may be computed from incomplete telemetry. INSUFFICIENT_DATA windows produce no quality signal. This is a measurement safeguard, not a CSP protection — it prevents false signals in both directions. | Telemetry reliability gate (P_QU_TELEMETRY_MIN_COVERAGE, P_QU_MAX_CONTIGUOUS_GAP). |
 | INV-QU-19 | Anomaly Flag Is Visibility Only. COMPLAINT_VOLUME_ANOMALY_FLAG must not influence Enforcement posture, Compensation economics, or Quality domain scores. It is a monitoring signal. Any system that consumes this flag for governance decisions violates this invariant. Full suppression detection is V2-01. | BDN-QU-03. Monitoring signal boundary. |
@@ -549,7 +583,9 @@ Mode:   Calibration (transitions to Autonomous after minimum 6 evaluation cycles
 | v1.8 | 2026-03-15 | LOCKED | COMPLAINT_RESOLUTION_SIGNAL registered as SERVICE_RESOLUTION domain input. SR-M-01 through SR-M-07 measurement rules defined. PLATFORM executor exclusion from CSP SLA locked. Verification parity rule for v1 locked. | Satyam + Claude |
 | v1.9 | 2026-03-19 | LOCKED | Amendment: (1) Telemetry gap → INSUFFICIENT_DATA per BDN-QU-01 — 3 params, TELEMETRY_RELIABILITY_BREACH event, INV-QU-18. (2) Mid-window deactivation per BDN-QU-02 — participation count, no retroactive invalidation. (3) SR pipeline health + anomaly flag per BDN-QU-03 — SRS_HEALTHY_WINDOW_CONFIRMED, COMPLAINT_VOLUME_ANOMALY_FLAG (visibility only, INV-QU-19). (4) 4-domain definition per BDN-QU-04 — Installation Integrity, Service Stability, Service Resolution, Complaint Experience. 7 domain params. (5) Zero base per BDN-QU-05 — NOT_EVALUABLE_ZERO_BASE, explicit downstream ignore rules. (6) Zone calibration per BDN-QU-06 — ZC-differentiated thresholds. (7) Simultaneous breach guardrail per BDN-QU-07. (8) Reclassification consumption per BDN-SR-03 — forward-effective correction. | Satyam + Claude |
 | v1.10 | 2026-03-23 | LOCKED | Two amendments: (1) DECLINE_PATTERN — D&A OS DECLINE_PATTERN registered as §9.1 Reads-From input for SR and IQ domain decline pattern signals as quality measurement input. (2) P17-CE — Complaint Experience chronic escalation window added. P17-CE parameter added to parameter table. Chronic escalation combining rule updated from min(P17-SS, P17-SR, P17-IQ) to min(P17-SS, P17-SR, P17-IQ, P17-CE) in §7.1, §7.2, INV-QUAL-09, and P17 Counter Rule. All 4 domains now have independent chronic windows. ESR v2.15 aligned (EVALUATION_CYCLE_CLOSED enum extension). | Satyam + Claude |
+| v1.11 | 2026-04-06 | LOCKED | Reconciliation amendment pass — 5 decisions applied: (A3) Removed all 12 phantom named triggers from §8 (QUAL_TRIGGER_BONUS_REVIEW, QUAL_TRIGGER_BONUS_PAUSE, QUAL_TRIGGER_BONUS_RESUME, QUAL_TRIGGER_PATTERN_WATCH, QUAL_TRIGGER_ENFORCE_EVAL, QUAL_TRIGGER_PATTERN_HOLD, QUAL_TRIGGER_PATTERN_CLEAR, QUAL_TRIGGER_ROUTING_SIGNAL, QUAL_TRIGGER_ROUTING_HOLD, QUAL_TRIGGER_ROUTING_RESTORE, QUAL_TRIGGER_B1_SIGNAL, QUAL_TRIGGER_ENABLEMENT_MANDATORY). All downstream OSes consume via QUAL_STATE_* subscriptions, not named triggers. §8 and §9.2 rewritten to state subscription model. (B-QU-1) CE domain deferred to v2 — P17-CE removed from combining rules in §7.1, §7.2, P17 Counter Rule, INV-QUAL-09. CE structurally inert (no transition thresholds). (B-QU-2) P17 counters pause during INSUFFICIENT_DATA windows — same treatment as ZERO_BASE. Added to §5.2 and P17 Counter Rule. (B-QU-3) Composite derivation rule made explicit in §3.3: composite = max severity across evaluated domains. Canonical severity ordering: NON_COMPLIANT > AT_RISK > COMPLIANT > INSUFFICIENT_DATA. INSUFFICIENT_DATA excluded from composite; all-INSUFFICIENT_DATA = INSUFFICIENT_DATA. QUAL_STATE_INSUFFICIENT_DATA added as composite state. §5.6 severity reference updated. (B-QU-4) EVALUATION_CYCLE_CLOSED added as canonical event with payload contract and emission rules. Sole economically authoritative signal at cycle close. | Satyam + Claude |
+| v1.12 | 2026-04-06 | LOCKED | Round 3 amendment — 4 locked decisions + 8 mechanical fixes: (S1-1) Removed P13/P14 as entry conditions from §3.3 and §7.2 composite state tables — max-severity rule is canonical, P13/P14 were redundant. (QU-J1) Added explicit composite transitions from INSUFFICIENT_DATA → COMPLIANT/AT_RISK/NON_COMPLIANT in §7.2. All follow max-severity rule. (QU-J2) CE domain_state = NOT_EVALUATED in EVALUATION_CYCLE_CLOSED payload during v1. Added to payload contract and §3.1 domain table. Consumers must ignore NOT_EVALUATED domains in composite derivation. (QU-J3) Recovery counter pauses during INSUFFICIENT_DATA windows — same treatment as P17 counters per B-QU-2. Added to RECOVERY → COMPLIANT transition condition. Mechanical fixes: (M1) Added QUAL_DOMAIN_STATE_INSUFFICIENT_DATA to §3.2 domain-level state table. (M2) Added QUAL_STATE_INSUFFICIENT_DATA event to §9.2 outbound events. (M3) Added NOT_EVALUABLE_ZERO_BASE → INSUFFICIENT_DATA composite mapping in §3.3 with merge rule. (M4) Added emission rules for RECOVERY → COMPLIANT, all INSUFFICIENT_DATA transitions in §9.2 state transition semantics. (M5) Fixed §9.3 circularity assessment — replaced stale "routing signal" and "bonus triggers" with "SLA states" per A3. (M6) Added P17 escalation vs composite derivation ordering note in §7.1. (M7) Added INSUFFICIENT_DATA vs NOT_EVALUABLE_ZERO_BASE merge rule in §5.4. (M8) Added CE domain deferred note in §3.1 domain table. | Satyam + Claude |
 
 ---
 
-*Quality OS v1.10 — LOCKED — March 23, 2026 — Wiom Internal*
+*Quality OS v1.12 — LOCKED — April 6, 2026 — Wiom Internal*

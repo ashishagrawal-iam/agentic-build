@@ -1,9 +1,9 @@
-# Capacity & Coverage OS v1.4 (LOCKED)
+# Capacity & Coverage OS v1.6 (LOCKED)
 
 **Wave:** 2
-**Status:** LOCKED — March 24, 2026
-**Depends On:** Quality OS v1.10, Enforcement & FPV OS v1.6, Exit OS v1.7, Demand & Allocation OS v1.4, Asset Custody OS v1.5, SPR v1.17, Connection Lifecycle OS v1.3
-**Depended On By:** Demand & Allocation OS v1.2, Exit OS v1.6, Compensation OS v1.5, Data Access & Dashboard OS, Connection Lifecycle OS, Strategy Layer
+**Status:** LOCKED — April 6, 2026
+**Depends On:** Quality OS v1.12, Enforcement & FPV OS v1.9, Exit OS v1.10, Demand & Allocation OS v1.7, Asset Custody OS v1.8, SPR v1.17, Connection Lifecycle OS v1.5
+**Depended On By:** Demand & Allocation OS v1.7, Exit OS v1.10, Compensation OS v2.3, Data Access & Dashboard OS, Connection Lifecycle OS, Strategy Layer
 
 ---
 
@@ -121,7 +121,7 @@ This OS does NOT:
 - Define quality thresholds or evaluate SLA (Quality OS)
 - Execute enforcement actions (Enforcement OS)
 - Determine compensation (Compensation OS)
-- Own connection lifecycle states (Connection Lifecycle OS v1.1)
+- Own connection lifecycle states (Connection Lifecycle OS v1.4)
 - Determine exit state or risk overlay (Exit OS)
 
 **Boundary rule:** This OS governs structural supply topology of authorized geographies. It surfaces structural gaps. Strategy decides how to fill them. CCS signals supply need. CCS does not execute supply response.
@@ -145,7 +145,7 @@ A zone is the smallest geographic boundary within which allocation operates. Thi
 - Every serviceable address maps to exactly one active zone. No overlap. No orphan addresses.
 - Zone boundaries are versioned. Version changes propagate to D&A OS at next cycle boundary. Active allocations are not disrupted mid-cycle. Active allocations continue under the prior zone version until propagation completes at next cycle boundary. No connection is re-evaluated against new zone boundaries until the new version is adopted.
 - Zone retirement requires all active connections to be reassigned or migrated before deactivation. No silent connection orphaning.
-- Zone creation does not require CSP assignment — a zone may exist as ACTIVE with zero eligible CSPs (demand captured, supply pending). This surfaces demand pressure without forcing premature CSP authorization.
+- Zone creation does not require CSP assignment — a zone starts ACTIVE with zero eligible CSPs (demand captured, supply pending). This surfaces demand pressure without forcing premature CSP authorization.
 
 ### 2.5 P46 Dynamic Capacity Calibration
 
@@ -160,7 +160,7 @@ P46 is zone-specific, dynamic, and performance-derived. Not static. Not self-dec
 - Zone-specific operational conditions (density, travel complexity)
 - Active connection stock relative to current cap
 
-**Active connection count — source declaration:** Active connection count = connections in ACTIVE state only, as defined by CL OS v1.1. Included: ACTIVE state only. Excluded: REQUESTED, PENDING_INSTALL, PAUSED, PENDING_DEACTIVATION, DEACTIVATED. Decrement rules: CL_CONNECTION_PAUSED -> decrement; CL_DEACTIVATION_INITIATED with previous_state = ACTIVE -> decrement; CL_DEACTIVATION_INITIATED with previous_state = PAUSED -> no decrement (already decremented on pause). Resume rule: CL_CONNECTION_ACTIVATED with activation_source = RESUME -> increment. Capacity OS does not maintain an independent connection counter. CL OS is the single source of truth.
+**Active connection count — source declaration:** Active connection count = connections in ACTIVE state only, as defined by CL OS v1.4. Included: ACTIVE state only. Excluded: REQUESTED, PENDING_INSTALL, PAUSED, PENDING_DEACTIVATION, DEACTIVATED. Decrement rules: CL_CONNECTION_PAUSED -> decrement; CL_DEACTIVATION_INITIATED with previous_state = ACTIVE -> decrement; CL_DEACTIVATION_INITIATED with previous_state = PAUSED -> no decrement (already decremented on pause). Resume rule: CL_CONNECTION_ACTIVATED with activation_source = RESUME -> increment. Capacity OS does not maintain an independent connection counter. CL OS is the single source of truth.
 
 **Expansion logic:**
 
@@ -322,7 +322,7 @@ When D&A emits P46_BREACH_BY_CONTINUITY, Capacity OS:
 
 **Forced stop at timeout:** If over-cap persists beyond P_CAP_BREACH_MAX_DURATION -> emit CAPACITY_BREACH_CRITICAL. D&A must stop all allocation. This is a forced reduction, not a notification.
 
-**Post-forced-stop zone state:** Zone remains SUPPLY_CONSTRAINED with zero allocation flowing. Existing connections enter U2 path. If P_U2_MAX_DAYS expires -> ZONE_SUPPLY_EXHAUSTED. If ZONE_INACTIVE entry criteria met -> ZONE_INACTIVE. Precedence rule: ZONE_INACTIVE supersedes SUPPLY_CONSTRAINED once entry criteria are met. A zone cannot be both. ZONE_INACTIVE is terminal until reversed.
+**Post-forced-stop zone state:** Zone remains SUPPLY_CONSTRAINED with zero allocation flowing. If ZONE_INACTIVE entry criteria met -> ZONE_INACTIVE. Precedence rule: ZONE_INACTIVE supersedes SUPPLY_CONSTRAINED once entry criteria are met. A zone cannot be both. ZONE_INACTIVE is terminal until reversed.
 
 ### 2.13 SUPPLY_CONSTRAINED Zone State
 
@@ -383,15 +383,15 @@ P_ZONE_RETIRING_MAX (hard cap on RETIRING duration). At expiry, Capacity OS reco
 ### 4.1 Zone State (Per Zone)
 
 ```
-PROPOSED -> ACTIVE -> [RESTRUCTURING] -> ACTIVE (new version)
-                   -> RETIRING -> RETIRED
-                   -> SUPPLY_CONSTRAINED -> ACTIVE (on recovery) or ZONE_INACTIVE
+ACTIVE -> [RESTRUCTURING] -> ACTIVE (new version)
+       -> RETIRING -> RETIRED
+       -> SUPPLY_CONSTRAINED -> ACTIVE (on recovery) or ZONE_INACTIVE
+ZONE_INACTIVE -> ACTIVE (on first CSP assignment)
 ```
 
 | State | Definition | Entry Condition |
 |---|---|---|
-| **PROPOSED** | Zone defined but not yet serviceable. No routing. | New zone created by this OS |
-| **ACTIVE** | Zone is live. D&A OS routes within it. | At least one eligible CSP authorized, or zone created to capture demand |
+| **ACTIVE** | Zone is live. D&A OS routes within it. Zero-CSP zones start ACTIVE (demand captured, supply pending). | Zone created by this OS, or ZONE_INACTIVE reversed on first CSP assignment |
 | **RESTRUCTURING** | Zone boundaries or classification being modified. Existing allocations maintained under prior version. | This OS initiates boundary change |
 | **RETIRING** | Zone being deactivated. No new allocations. Existing connections being migrated. Bounded by P_ZONE_RETIRING_MAX. | This OS initiates retirement |
 | **RETIRED** | Zone deactivated. No connections. No routing. | All connections migrated or terminated. Archive only. |
@@ -403,7 +403,9 @@ PROPOSED -> ACTIVE -> [RESTRUCTURING] -> ACTIVE (new version)
 - RESTRUCTURING -> ACTIVE requires all existing connections mapped to new zone version.
 - RETIRING requires ACTIVE_CONNECTION_COUNT = 0 before RETIRED. Stays RETIRING until count reaches zero. Bounded by P_ZONE_RETIRING_MAX — at expiry, state is recomputed from current supply reality.
 - ZONE_INACTIVE supersedes SUPPLY_CONSTRAINED once entry criteria are met. ZONE_INACTIVE is terminal until reversed.
-- If ZONE_INACTIVE conditions change -> reversed -> ZONE_REACTIVATION_POOL activated.
+- RETIRING takes precedence over ZONE_INACTIVE. When both conditions apply simultaneously (zero CSPs, zone being retired), zone remains RETIRING. RETIRING must complete its lifecycle (bounded by P_ZONE_RETIRING_MAX) before any ZONE_INACTIVE evaluation.
+- ZONE_INACTIVE -> ACTIVE on first CSP assignment (pipeline_present = true triggers reversal evaluation; CSP authorization completes the transition).
+- If ZONE_INACTIVE conditions change -> reversed -> ACTIVE.
 
 ### 4.2 CSP-Zone Eligibility State (Per CSP per Zone)
 
@@ -415,8 +417,10 @@ PROPOSED -> ACTIVE -> [RESTRUCTURING] -> ACTIVE (new version)
 | **PENDING** | CSP application under evaluation. Not yet eligible. | CSP expresses geographic capability; this OS evaluates |
 
 **Transition rules:**
+- PENDING -> AUTHORIZED on successful evaluation (all structural criteria met per §2.7).
 - AUTHORIZED -> SUSPENDED follows pattern-based evaluation (P6).
 - SUSPENDED -> AUTHORIZED requires demonstrated recovery over P68 cycles.
+- PENDING -> REVOKED on evaluation failure. Terminal for that zone-CSP assignment.
 - REVOKED is terminal for current authorization cycle. Re-authorization requires fresh evaluation.
 
 ### 4.3 Capacity Cap State (Per CSP per Zone)
@@ -478,7 +482,8 @@ Redundancy state is computed at cycle boundary. Diagnostic — does not directly
 | P_CAP_SHRINK_PERSISTENCE | coverage_shrink_persistence | Consecutive windows below threshold before shrink | TBD | Per-subzone | Calibration |
 | P_CAP_RESTORE_PERSISTENCE | coverage_restore_persistence | Consecutive windows above threshold before restore | TBD (2-3) | Per-subzone | Calibration |
 | P_CAP_SECOND_CSP_TARGET | time_to_second_csp_slo | Target time to onboard second CSP in single-provider zone. Visibility SLO. | TBD (2-4 weeks urban) | Per-zone | Calibration |
-| P_CONTINUITY_MAX_DURATION | continuity_max_duration | Max time zone may remain in continuity mode before escalation | TBD | Global | Calibration |
+| P_ZONE_INACTIVE_PERSISTENCE | zone_inactive_persistence | Minimum duration (days) that a zone must have zero CSPs before ZONE_INACTIVE entry is permitted. Referenced in §4.1 ZONE_INACTIVE entry condition (c). | TBD | Per-zone | Calibration |
+| P152 / P_CONTINUITY_MAX_DURATION | continuity_max_duration | Max time zone may remain in continuity mode before escalation | 240 days | Global | Calibration |
 
 ---
 
@@ -492,18 +497,18 @@ Redundancy state is computed at cycle boundary. Diagnostic — does not directly
 
 | Source OS | Signal Consumed | Purpose |
 |---|---|---|
-| Quality OS v1.6 | SLA State per CSP | P46 expansion/contraction evaluation, eligibility assessment |
-| Quality OS v1.6 | SLA pattern history | Pattern-based contraction |
-| Enforcement & FPV OS v1.4 | Suspension state | Eligibility suspension input |
-| Exit OS v1.6 | Exit state (S0-S6), exiting CSP connection count | COVERAGE_STATE computation, zone restructuring triggers |
-| D&A OS v1.2 | ZONE_REDUNDANCY_PRESSURE (Tier 1) | Monitoring signal |
-| D&A OS v1.2 | ZONE_REDUNDANCY_CRITICAL (Tier 2) | Binding remediation obligation |
-| D&A OS v1.2 | ZONE_DEMAND_PRESSURE | Demand/supply ratio input |
-| D&A OS v1.2 | Zone share and connection stock per CSP per zone | Cap calibration and redundancy assessment |
-| D&A OS v1.2 | P46_BREACH_BY_CONTINUITY | Over-cap breach tracking |
-| D&A OS v1.2 | ZONE_SUPPLY_DEFICIT_SIGNAL | Supply deficit state trigger |
-| Asset Custody OS v1.3 | Device custody confirmation per CSP | Authorization prerequisite |
-| Connection Lifecycle OS v1.1 | CL_CONNECTION_ACTIVATED, CL_CONNECTION_PAUSED, CL_DEACTIVATION_INITIATED | Active connection count for P46 load ratio |
+| Quality OS v1.12 | SLA State per CSP | P46 expansion/contraction evaluation, eligibility assessment |
+| Quality OS v1.12 | SLA pattern history | Pattern-based contraction |
+| Enforcement & FPV OS v1.9 | Suspension state | Eligibility suspension input |
+| Exit OS v1.10 | Exit state (S0-S6), exiting CSP connection count | COVERAGE_STATE computation, zone restructuring triggers |
+| D&A OS v1.7 | ZONE_REDUNDANCY_PRESSURE (Tier 1) | Monitoring signal |
+| D&A OS v1.7 | ZONE_REDUNDANCY_CRITICAL (Tier 2) | Binding remediation obligation |
+| D&A OS v1.7 | ZONE_DEMAND_PRESSURE | Demand/supply ratio input |
+| D&A OS v1.7 | Zone share and connection stock per CSP per zone | Cap calibration and redundancy assessment |
+| D&A OS v1.7 | P46_BREACH_BY_CONTINUITY | Over-cap breach tracking |
+| D&A OS v1.7 | ZONE_SUPPLY_DEFICIT_SIGNAL | Supply deficit state trigger |
+| Asset Custody OS v1.8 | Device custody confirmation per CSP | Authorization prerequisite |
+| Connection Lifecycle OS v1.5 | CL_CONNECTION_ACTIVATED, CL_CONNECTION_PAUSED, CL_DEACTIVATION_INITIATED | Active connection count for P46 load ratio |
 | Strategy/Onboarding layer (NS5) | ZONE_PIPELINE_STATUS | ZONE_INACTIVE guard — pipeline_present boolean per zone |
 | SPR v1.2 | Parameters P60-P73+ | Parameter governance |
 
@@ -511,11 +516,11 @@ Redundancy state is computed at cycle boundary. Diagnostic — does not directly
 
 | Target OS | Signal Emitted | Trigger |
 |---|---|---|
-| D&A OS v1.2 | ZONE_DEFINITION, ZONE_CLASSIFICATION | Zone state change |
-| D&A OS v1.2 | CSP_ZONE_ELIGIBILITY | Authorization/suspension/revocation |
-| D&A OS v1.2 | P46 per CSP per zone | Cap calibration |
-| D&A OS v1.2 | CROSS_ZONE_DIRECTIVE | Cross-zone routing needed |
-| Exit OS v1.6 | COVERAGE_STATE_ALTERNATE_AVAILABLE | S4 gate evaluation |
+| D&A OS v1.7 | ZONE_DEFINITION, ZONE_CLASSIFICATION | Zone state change |
+| D&A OS v1.7 | CSP_ZONE_ELIGIBILITY | Authorization/suspension/revocation |
+| D&A OS v1.7 | P46 per CSP per zone | Cap calibration |
+| D&A OS v1.7 | CROSS_ZONE_DIRECTIVE | Cross-zone routing needed |
+| Exit OS v1.10 | COVERAGE_STATE_ALTERNATE_AVAILABLE | S4 gate evaluation |
 | Dashboard OS | Zone topology, eligibility maps, cap history, redundancy state | Continuous |
 | Strategy layer | ZONE_SUPPLY_PRESSURE, ZONE_VIABILITY | Structural gaps |
 | Strategy & Operations layer (NS5) | ZONE_SUPPLY_ACTION_REQUIRED | Zone entered SUPPLY_CONSTRAINED — supply action execution owned by NS5 |
@@ -533,18 +538,18 @@ Redundancy state is computed at cycle boundary. Diagnostic — does not directly
 
 | Source | Signal / Data | Binding | Frequency |
 |---|---|---|---|
-| Quality OS v1.6 | SLA_STATE per CSP | At cycle boundary | Per cycle |
-| Quality OS v1.6 | SLA_PATTERN per CSP (rolling) | At cycle boundary | Per cycle |
-| Enforcement OS v1.4 | ENFORCEMENT_STATE per CSP | At event | On enforcement action |
-| Exit OS v1.6 | EXIT_STATE per CSP, connection count | At event | On exit state change |
-| D&A OS v1.2 | ZONE_REDUNDANCY_PRESSURE | At cycle boundary | Tier 1 advisory |
-| D&A OS v1.2 | ZONE_REDUNDANCY_CRITICAL | At event (binding) | Tier 2 escalation |
-| D&A OS v1.2 | ZONE_DEMAND_PRESSURE | At cycle boundary | Per cycle |
-| D&A OS v1.2 | Zone share per CSP, connection stock per zone | At cycle boundary | Per cycle |
-| D&A OS v1.2 | P46_BREACH_BY_CONTINUITY | At event | On breach |
-| D&A OS v1.2 | ZONE_SUPPLY_DEFICIT_SIGNAL | At event | On deficit |
-| Asset Custody OS v1.3 | CUSTODY_STATE per CSP | At event | On custody change |
-| CL OS v1.1 | CL_CONNECTION_ACTIVATED, CL_CONNECTION_PAUSED, CL_DEACTIVATION_INITIATED | At event | On connection state change |
+| Quality OS v1.12 | SLA_STATE per CSP | At cycle boundary | Per cycle |
+| Quality OS v1.12 | SLA_PATTERN per CSP (rolling) | At cycle boundary | Per cycle |
+| Enforcement OS v1.9 | ENFORCEMENT_STATE per CSP | At event | On enforcement action |
+| Exit OS v1.10 | EXIT_STATE per CSP, connection count | At event | On exit state change |
+| D&A OS v1.7 | ZONE_REDUNDANCY_PRESSURE | At cycle boundary | Tier 1 advisory |
+| D&A OS v1.7 | ZONE_REDUNDANCY_CRITICAL | At event (binding) | Tier 2 escalation |
+| D&A OS v1.7 | ZONE_DEMAND_PRESSURE | At cycle boundary | Per cycle |
+| D&A OS v1.7 | Zone share per CSP, connection stock per zone | At cycle boundary | Per cycle |
+| D&A OS v1.7 | P46_BREACH_BY_CONTINUITY | At event | On breach |
+| D&A OS v1.7 | ZONE_SUPPLY_DEFICIT_SIGNAL | At event | On deficit |
+| Asset Custody OS v1.8 | CUSTODY_STATE per CSP | At event | On custody change |
+| CL OS v1.5 | CL_CONNECTION_ACTIVATED, CL_CONNECTION_PAUSED, CL_DEACTIVATION_INITIATED | At event | On connection state change |
 | Strategy/Onboarding layer (NS5) | ZONE_PIPELINE_STATUS (pipeline_present boolean per zone) | At event | On pipeline status change |
 | SPR v1.2 | Parameters | At cycle boundary / event | Per applicable tempo |
 
@@ -552,12 +557,12 @@ Redundancy state is computed at cycle boundary. Diagnostic — does not directly
 
 | Target | Signal / Data | Trigger |
 |---|---|---|
-| D&A OS v1.2 | ZONE_DEFINITION | Zone state change |
-| D&A OS v1.2 | ZONE_CLASSIFICATION | Classification change |
-| D&A OS v1.2 | CSP_ZONE_ELIGIBILITY | Eligibility change |
-| D&A OS v1.2 | CAPACITY_CAP (P46) | Cap calibration |
-| D&A OS v1.2 | CROSS_ZONE_DIRECTIVE | Cross-zone routing required |
-| Exit OS v1.6 | COVERAGE_STATE_ALTERNATE_AVAILABLE | Exit OS S4 gate query |
+| D&A OS v1.7 | ZONE_DEFINITION | Zone state change |
+| D&A OS v1.7 | ZONE_CLASSIFICATION | Classification change |
+| D&A OS v1.7 | CSP_ZONE_ELIGIBILITY | Eligibility change |
+| D&A OS v1.7 | CAPACITY_CAP (P46) | Cap calibration |
+| D&A OS v1.7 | CROSS_ZONE_DIRECTIVE | Cross-zone routing required |
+| Exit OS v1.10 | COVERAGE_STATE_ALTERNATE_AVAILABLE | Exit OS S4 gate query |
 | Dashboard OS | Zone topology, redundancy state, cap history | Continuous |
 | Strategy layer | ZONE_SUPPLY_PRESSURE (ADVISORY/CRITICAL) | Structural gap unremediated |
 | Strategy & Operations layer (NS5) | ZONE_SUPPLY_ACTION_REQUIRED | Zone entered SUPPLY_CONSTRAINED — supply action execution owned by NS5 |
@@ -700,10 +705,12 @@ ZC-C -> P59 = 2x -> slower escalation -> more time. Zone evolves -> reclassify -
 | v1.2 | 2026-03-19 | Amendment: (1) Zone reclassification three-layer model per BDN-CA-01 — T_ZONE_RECLASS_PERSISTENCE, asymmetric application. (2) Over-cap tracking + forced stop per BDN-CA-02 — CAPACITY_BREACH_CRITICAL, P_CAP_BREACH_MAX_DURATION. (3) Concurrent exit fix per BDN-CA-03 — S1-S5 excluded from coverage, INV-CCO-17. RETIRING bounded per P_ZONE_RETIRING_MAX, INV-CCO-18. (4) Coverage from outcomes per BDN-CA-04 — dual model, shrink/restore, 4 params, COVERAGE_SHRUNK/RESTORED, INV-CCO-19. (5) SUPPLY_CONSTRAINED state per BDN-DA-02. (6) Zone calibration per BDN-QU-06. (7) Tier 3 universal confirmed per DEC-CAP-05 — P_CAP_SECOND_CSP_TARGET, P_CONTINUITY_MAX_DURATION. | Satyam + Claude |
 | v1.3 | 2026-03-23 | Amendment: (1) SUPPLY_CONSTRAINED action model — CCS emits ZONE_SUPPLY_ACTION_REQUIRED; supply action execution owned by NS5 Strategy & Operations layer, not CCS. Boundary rule updated. §7.2 signal added. (2) ZONE_INACTIVE pipeline guard — entry requires pipeline_present = false consumed from ZONE_PIPELINE_STATUS (NS5). Conservative fallback: absent signal defaults to false. §7.1 inbound signal added. (3) Remediation acceptance — valid REMEDIATION_PLAN_SUBMITTED = acceptance. No separate admin approval. INV-CCO-08 updated. Residue check: all "initiate supply actions", "no pipeline/no candidates" without data contract, "pending acceptance" resolved. | Satyam + Claude |
 | v1.4 | 2026-03-24 | Amendment (SD Final Batch): (1) P55 (CCO_N_ZONE_REDUNDANCY_CRITICAL) authorized in §4.4 and §5 — Tier 2 CRITICAL threshold, binding action trigger. Previously existed in SPR v1.17 but was not authorized in CC OS, making CCS spec implementation ungoverned. P55 < P56 relationship defined: PRESSURE (P56) is advisory, CRITICAL (P55) is binding. (2) P56 (CCO_N_ZONE_REDUNDANCY_PRESSURE) added to §5 parameter table — was referenced in §4.4 redundancy state criteria but missing from formal parameter table. (3) ZONE_INACTIVE reversal (TZ-09): candidateCount > 0 guard removed at OS level. Reversal triggers on pipeline_present = true alone. candidateCount-based reversal guard deferred to v2 evaluation — add to CC OS if operational experience shows pipeline_present alone is insufficient. | Satyam + Claude |
+| v1.5 | 2026-04-06 | Reconciliation amendment pass: (1) A6/B-DA-1: Removed U2, P_U2_MAX_DAYS, ZONE_SUPPLY_EXHAUSTED — dead text, not defined in any OS. (2) B-CC-1: Removed ZONE_REACTIVATION_POOL — undefined concept. ZONE_INACTIVE reversal goes directly to ACTIVE. (3) B-CC-2: Merged PROPOSED into ACTIVE. Zero-CSP zones start ACTIVE. PROPOSED removed as separate state. (4) B-CC-3: Added explicit ZONE_INACTIVE -> ACTIVE transition on first CSP assignment. (5) B-CC-4: Added PENDING -> REVOKED transition for CSP evaluation failure (terminal). (6) B-CC-5: RETIRING takes precedence over ZONE_INACTIVE — explicit priority rule added. (7) B-CC-6: P_CONTINUITY_MAX_DURATION = P152 = 240 days (ownership confirmed in CC OS). Cross-OS dependency versions updated. | Satyam + Claude |
+| v1.6 | 2026-04-06 | Round 3 reconciliation mechanical fixes. (1) Added explicit PENDING -> AUTHORIZED transition in §4.2 CSP-Zone Eligibility state machine (successful evaluation path — was missing, only PENDING -> REVOKED existed). (2) Added P_ZONE_INACTIVE_PERSISTENCE to §5 parameter table (referenced in §4.1 ZONE_INACTIVE entry condition (c) but missing from parameter table). | Satyam + Claude |
 
 ### Lock Status
 
-This document is LOCKED (v1.4). Any amendments require formal unlock procedure with version bump and consultant review.
+This document is LOCKED (v1.6). Any amendments require formal unlock procedure with version bump and consultant review.
 
 ---
 
@@ -717,4 +724,4 @@ This document is LOCKED (v1.4). Any amendments require formal unlock procedure w
 
 ---
 
-*End of Capacity & Coverage OS v1.4 — LOCKED*
+*End of Capacity & Coverage OS v1.6 — LOCKED*

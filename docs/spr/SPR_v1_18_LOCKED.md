@@ -1,11 +1,11 @@
-# System Parameter Registry — Consolidated v1.17
-## Wiom OS Universe — P1–P196 + RC-01–RC-07
+# System Parameter Registry — Consolidated v1.18
+## Wiom OS Universe — P1–P201 + RC-01–RC-07
 
 **Status:** LOCKED
-**Date:** March 23, 2026
-**Total parameters:** P1–P196 (P169 unused, P107 retired) + RC-01–RC-07 = 203 IDs
-**Supersedes:** SPR v1.16 (March 23, 2026)
-**Amendment:** CI OS v1.1 → v1.2 architectural upgrade. P107 retired. P188/P189 semantics corrected (days → cycles). P188/P189 defaults set.
+**Date:** April 7, 2026
+**Total parameters:** P1–P201 (P107 retired, P105 retired, P169 unused) + RC-01–RC-07 = 208 IDs
+**Supersedes:** SPR v1.17 (March 23, 2026)
+**Amendment:** Round 2-3 OS reconciliation alignment. 6 new params (P197-P202), P105 retired, 7 defaults updated, 11 section headers updated, P135 ownership corrected.
 
 ---
 
@@ -41,7 +41,7 @@
 
 ---
 
-## §1 Quality OS v1.9 — P01–P05, P17–P18, P122–P131
+## §1 Quality OS v1.12 — P01–P05, P17–P18, P122–P131
 
 *Govern SLA evaluation windows, domain thresholds, chronic monitoring periods, minimum sample requirements, telemetry coverage, and domain-specific measurement parameters.*
 
@@ -69,7 +69,7 @@
 
 ---
 
-## §2 Enforcement OS v1.6 — P06–P08, P15, P162–P163
+## §2 Enforcement OS v1.9 — P06–P08, P15, P162–P163
 
 *P15 is Constitutional-tier. Govern visibility delay, enforcement escalation windows, and FPV evidence/appeal windows.*
 
@@ -77,14 +77,14 @@
 |---|---|---|---|---|---|---|---|
 | P06 | `EO_PATTERN_FREQ_THRESHOLD` | Enforcement OS | Pattern frequency threshold for performance track escalation (consecutive NON_COMPLIANT windows for RESTRICTED → PRE_EXIT). Maps to E02/E03. | Symbolic | Global | Tier 2 | Event-driven |
 | P07 | `EO_PATTERN_EVAL_WINDOW` | Enforcement OS | Rolling window (cycle count) for pattern evaluation — E02/E03 counter basis | Symbolic | Global | Tier 2 | Event-driven |
-| P08 | `EO_FPV_INVESTIGATION_WINDOW_DAYS` | Enforcement OS | Maximum FPV investigation duration (days) before auto-suspension if E05=true. Maps to E04. | Symbolic | Global | Tier 2 | Event-driven |
+| P08 | `EO_FPV_INVESTIGATION_WINDOW_DAYS` | Enforcement OS | Maximum FPV investigation duration (days) before auto-suspension (mandatory — E05 is unconditionally true per Enforcement OS v1.9, S2-4). Maps to E04. | Symbolic | Global | Tier 2 | Event-driven |
 | **P15** | `EO_VISIBILITY_DELAY_DAYS` | Enforcement OS | **CONSTITUTIONAL.** Delay (days) between QS state visibility and enforcement consequence (Visibility-Before-Consequence). FPV track bypasses P15. Emergency override NOT permitted. | Symbolic | Global | **Tier 1** | Event-driven: binds at event timestamp |
 | P162 | `ENF_FPV_EVIDENCE_WINDOW` | Enforcement OS | Maximum time (hours) for FPV evidence collection before auto-resolution to NOT_CONFIRMED. Per EVS v1.0. | 48–72 hours | Global | Tier 3 | Event-driven |
 | P163 | `ENF_FPV_APPEAL_WINDOW` | Enforcement OS | Maximum time (hours) for FPV appeal submission after NOT_CONFIRMED or CONFIRMED. One appeal only. | TBD | Global | Tier 3 | Event-driven |
 
 ---
 
-## §3 Compensation OS v1.9 — P09–P14, P16, P16b–P16c
+## §3 Compensation OS v2.3 — P09–P14, P16, P16b–P16c, P197
 
 *Govern base payout, bonus evaluation window, bonus tier rates, carry fee rate, SBP width class, and retrieval cap.*
 
@@ -99,10 +99,11 @@
 | P16 | `CO_CARRY_FEE_IDLE_THRESHOLD` | Compensation OS | Days a NetBox must be idle before carry fee begins (C05). | 15 days | Global | Tier 2 | Event-driven |
 | P16b | `CO_SBP_WIDTH_CLASS` | Compensation OS | Stability Band Parameter — dispersion width between bonus tier thresholds. Band tightening requires Quality OS Autonomous milestone. Maps to C06. | Wide (Wave 1 calibration) | Global | **Tier 1** | Batch |
 | P16c | `CO_RETRIEVAL_PENDING_CAP_DAYS` | Compensation OS | Max days RETRIEVAL_PENDING clock pause is allowed before carry fee counter resumes (C08). | Symbolic | Global | Tier 2 | Event-driven |
+| P197 | `CO_POSTURE_UNVERIFIED_TIMEOUT_CYCLES` | Compensation OS | Maximum evaluation cycles POSTURE_UNVERIFIED flag may persist before ops escalation. Base payout continues unconditionally. | 2 cycles | Global | Tier 2 | Batch |
 
 ---
 
-## §4 Asset Custody OS v1.5 — P19–P22, P113, P159–P161
+## §4 Asset Custody OS v1.8 — P19–P22, P113, P159–P161, P198
 
 *Govern idle thresholds, retrieval windows, custody pattern detection signals, dispatch confirmation, write-off, and carry cap.*
 
@@ -113,13 +114,14 @@
 | P21 | `AC_CUSTODY_PATTERN_FAIL_COUNT` | Asset Custody OS | Number of custody failures triggering custody pattern signal. | Symbolic | Global | Tier 2 | Event-driven |
 | P22 | `AC_CUSTODY_PATTERN_WINDOW_DAYS` | Asset Custody OS | Rolling window (days) for custody pattern evaluation. | Symbolic | Global | Tier 2 | Event-driven |
 | P113 | `ACS_DEVICE_DISPATCH_CONFIRMATION_WINDOW` | Asset Custody OS | Max time (hours) between device dispatch event and ACS dispatch confirmation. If unconfirmed: dispatch exception raised. Source: AC v1.4 §G. | Symbolic | Global | Tier 3 | Event-driven |
-| P159 | `ACO_WRITE_OFF_WINDOW` | Asset Custody OS | Days from RETURN_INITIATED before automatic write-off. Timer fires automatically. | 30–60 days | Global | Calibration | Event-driven |
+| P159 | `ACO_WRITE_OFF_WINDOW` | Asset Custody OS | Days from RETURN_INITIATED before automatic write-off. Timer fires automatically. | Team proposes value | Global | Calibration | Event-driven |
 | P160 | `ACO_MAX_CARRY_CAP` | Asset Custody OS | **MANDATORY.** Hard cap on total carry fee accrual per device regardless of write-off timing. Total liability always bounded. | TBD | Global | Calibration | Event-driven |
 | P161 | `ACO_DEVICE_VALUE` | Asset Custody OS | Device replacement value for write-off liability calculation. | TBD | Global | Calibration | Static |
+| P198 | `ACO_EMISSION_CADENCE` | Asset Custody OS | Carry-fee accrual emission cadence. ACS owns its own clock — decoupled from settlement. | Daily | Global | Tier 3 | Static |
 
 ---
 
-## §5 Exit OS v1.7 — P23–P39, P132–P135, P170–P172
+## §5 Exit OS v1.10 — P23–P39, P132–P134, P170–P172
 
 *Govern S2–S6 stage timers, R1/R2 pattern thresholds, B1 viability assessment triggers, cooloff periods, and displaced R1 grace windows.*
 
@@ -145,14 +147,13 @@
 | P132 | `EX_S3_TIMEOUT` | Exit OS | Maximum S3 (reallocation) duration before forced S4 entry. D&A is best-effort, not blocking. | TBD | Global | Calibration | Event-driven |
 | P133 | `EX_COOLOFF_DAYS` | Exit OS / Onboarding | Cooling-off period (days) from S6 before re-entry application permitted. Non-integrity exits only. | TBD | Global | Calibration | Static: set at S6 |
 | P134 | `EX_U2_MAX_DAYS` | Exit OS | Maximum U2 (unserviced) duration before auto-deactivation with ZONE_SUPPLY_EXHAUSTED. | TBD | Global | Calibration | Event-driven |
-| P135 | `EX_ZONE_INACTIVE_PERSISTENCE` | Capacity OS | Minimum consecutive cycles of zero-CSP-zero-pipeline before ZONE_INACTIVE_DECLARED. | TBD | Global | Calibration | Batch |
 | P170 | `EX_R1_RESPONSIVENESS_GRACE_HRS` | Exit OS | Grace window (hours) after R1 responsiveness degradation trigger before consequence. | 48 hours | Global | Calibration | Event-driven |
 | P171 | `EX_R1_TASK_GRACE_HRS` | Exit OS | Grace window (hours) after R1 task non-completion trigger before consequence. | 24 hours | Global | Calibration | Event-driven |
 | P172 | `EX_COOLOFF_ABORT` | Exit OS | Mandatory waiting period after EXIT_ABORTED before a new B1 exit can be initiated for the same CSP. Prevents abort-gaming. | TBD | Global | Calibration | Event-driven: binds at EXIT_ABORTED timestamp |
 
 ---
 
-## §6 D&A OS v1.4 — P40–P54, P138–P143
+## §6 D&A OS v1.7 — P40–P54, P138–P143, P199–P200
 
 *Govern allocation routing, CSP eligibility windows, capacity caps, routing score weights, retry limits, conversion patterns, and emergency overrides.*
 
@@ -179,10 +180,12 @@
 | P141 | `DA_REALLOC_BATCH_PER_CSP` | D&A OS | Maximum connections reallocated FROM a single CSP per cycle. Rate limiter. | TBD | Global | Calibration | Batch |
 | P142 | `DA_REALLOC_BATCH_PER_ZONE` | D&A OS | Maximum connections reallocated within a single zone per cycle. Zone-level rate limiter. | TBD | Per-zone | Calibration | Batch |
 | P143 | `DA_EO_MAX_DURATION` | D&A OS | Maximum emergency override duration (hours). Auto-expire. Dual-approved. | 6–24 hours | Global | Calibration | Event-driven |
+| P199 | `DA_OVERRIDE_WATCHDOG_EXPIRY` | D&A OS | Independent watchdog timer for emergency override expiration. Fail-safe — fires if primary auto-expire fails. Must be ≤ P143 (DA_EO_MAX_DURATION). | ≤ P143 | Global | Tier 3 | Event-driven |
+| P200 | `DA_REALLOCATION_PENDING_MAX_DWELL` | D&A OS | Maximum time a connection may remain in REALLOCATION_PENDING before escalation. | Calibration TBD | Global | Tier 2 | Event-driven |
 
 ---
 
-## §7 Capacity & Coverage OS v1.2 — P55–P73, P144–P152
+## §7 Capacity & Coverage OS v1.6 — P55–P73, P135, P144–P152
 
 *Govern CSP cap expansion/contraction, redundancy thresholds, zone classification cadence, eligibility recovery, coverage persistence, and continuity mode.*
 
@@ -215,11 +218,12 @@
 | P149 | `CAP_SHRINK_PERSISTENCE` | Capacity OS | Consecutive eval windows below P148 before coverage shrinks. | TBD | Per-zone | Calibration | Batch |
 | P150 | `CAP_RESTORE_PERSISTENCE` | Capacity OS | Consecutive eval windows above P148 before shrunk coverage restores. | TBD | Per-zone | Calibration | Batch |
 | P151 | `CAP_SECOND_CSP_TARGET` | Capacity OS | Visibility SLO: target time to onboard second CSP in single-provider zone. Dashboard metric only. | TBD | Per-zone | Tier 3 | Static |
-| P152 | `CAP_CONTINUITY_MAX_DURATION` | Capacity OS | Maximum duration of single-provider continuity mode before escalation. | TBD | Per-zone | Calibration | Event-driven |
+| P152 | `CAP_CONTINUITY_MAX_DURATION` | Capacity OS | Maximum duration of single-provider continuity mode before escalation. | 240 days | Per-zone | Calibration | Event-driven |
+| P135 | `CCO_ZONE_INACTIVE_PERSISTENCE` | Capacity & Coverage OS | Minimum consecutive days of zero-CSP-zero-pipeline before ZONE_INACTIVE entry. CC OS owns zone topology. | TBD (calibration) | Global | Calibration | Batch |
 
 ---
 
-## §8 CL OS v1.2 — P74–P80, P174
+## §8 CL OS v1.5 — P74–P80, P174
 
 *Govern installation windows, request expiry, pause duration, deactivation timeout, install retry limits, episode tracking, and failure sample thresholds.*
 
@@ -236,7 +240,7 @@
 
 ---
 
-## §9 Visibility OS v1.3 — P81–P88, P112, P164
+## §9 Visibility OS v1.4 — P81–P88, P112, P164
 
 *Govern projection latency thresholds, staleness/unavailability declarations, alert triggers, audit retention, RMS chip duration, and change notice buffer.*
 
@@ -255,7 +259,7 @@
 
 ---
 
-## §10 SR OS v1.1 — P89–P100, P153–P157, P173
+## §10 SR OS v1.4 — P89–P100, P153–P157, P173
 
 *Govern complaint classification timeouts, SLA windows, escalation limits, verification paths, contact/retry limits, tie-breaks, reclassification, reopen windows, and handoff caps.*
 
@@ -274,24 +278,26 @@
 | P99 | `SR_MAX_CONTACT_ATTEMPTS` | Support & Resolution OS | Maximum contact attempts to customer for verification before complaint auto-closes as UNRESOLVABLE. | 3 | Global | Tier 2 | Event-driven |
 | P100 | `SR_MAX_ROUTING_RETRY_ATTEMPTS` | Support & Resolution OS | Maximum task routing retry attempts before complaint escalation triggered. | 2 | Global | Tier 3 | Event-driven |
 | P153 | `SR_TIE_WINDOW` | SR OS | Maximum window (seconds) for resolution-vs-escalation tie-break. | ≤ 1 second | Global | Tier 3 | Event-driven |
-| P154 | `SR_RECLASS_WINDOW` | SR OS | Window (hours) after intake within which reclassification to PLATFORM is permitted. | 24–48 hours | Global | Tier 3 | Event-driven |
-| P155 | `SR_REOPEN_WINDOW` | SR OS | Window (hours) after resolution within which reopen = same issue. | 24 hours | Global | Tier 3 | Event-driven |
-| P156 | `SR_RESPONSE_WINDOW` | SR OS | Maximum time (minutes) for CSP first response before automated escalation. | 20–30 min | Global | Calibration | Event-driven |
-| P157 | `SR_ESCALATION_WINDOW` | SR OS | Maximum time (minutes) after escalation before auto-reassign or platform takeover. | 20–30 min | Global | Calibration | Event-driven |
+| P154 | `SR_RECLASS_WINDOW` | SR OS | Window (hours) after intake within which reclassification to PLATFORM is permitted. | 48 hours | Global | Tier 3 | Event-driven |
+| P155 | `SR_REOPEN_WINDOW` | SR OS | Window (hours) after resolution within which reopen = same issue. | 48 hours | Global | Tier 3 | Event-driven |
+| P156 | `SR_RESPONSE_WINDOW` | SR OS | Maximum time (minutes) for CSP first response before automated escalation. | 1 hour | Global | Calibration | Event-driven |
+| P157 | `SR_ESCALATION_WINDOW` | SR OS | Maximum time (minutes) after escalation before auto-reassign or platform takeover. | 48 hours | Global | Calibration | Event-driven |
 | P173 | `SR_MAX_HANDOFF_COUNT` | SR OS | Maximum auto-reassignment attempts before platform takeover is mandatory. | 2 | Global | Calibration | Event-driven |
 
 ---
 
-## §11 CI OS v1.2 — P101–P109 (P107 RETIRED), P136–P137
+## §11 CI OS v1.6 — P101–P109 (P105 RETIRED, P107 RETIRED), P136–P137, P201
 
 **Amendment note (v1.17):** Updated from CI OS v1.1 → v1.2. P107 (CI_EXTENSION_WINDOW_CYCLES) retired — PROLONGED_INTERVENTION state eliminated in v1.2 architectural upgrade. P105 description corrected. P136/P137 descriptions tightened. See §13d for P188/P189 corrections.
 
+**Amendment note (v1.18):** Updated from CI OS v1.2 → v1.6. P105 (CI_INTERVENTION_WINDOW_CYCLES) retired — dead parameter removed in CI OS v1.4 (B-CI-2). P137 default set: TBD → 12 cycles. P201 (CI_WALLCLOCK_FALLBACK_HOURS) added. P189 ≥ P105 constraint removed (P105 retired).
+
 *Govern intervention trigger threshold, routing exposure, financial support caps, intervention windows, recovery cycles, relapse detection, fast-track thresholds, and relapse caps. P104 is Constitutional-tier.*
 
-**Relationship constraints (CI OS v1.2 §5):**
+**Relationship constraints (CI OS v1.6 §5):**
 - **P188 ≥ 2 × P106** — absolute duration must allow at least P106 cycles to achieve recovery before the timer fires. At defaults: 12 ≥ 2 × 2 = 4. ✓
-- **P189 ≥ P105** — AT_RISK persistence threshold should give a CSP at least one full standard window before exit.
 - **P103 ∈ [0, P104]** — P103 is operator-configurable within this range. P104 is the Constitutional hard ceiling.
+- **P201 serves as wall-clock fail-safe** independent of Quality OS evaluation cadence.
 
 | ID | Key | Owner OS | Description | Default | Scope | Tier | Binding |
 |---|---|---|---|---|---|---|---|
@@ -299,13 +305,14 @@
 | P102 | `CI_ROUTING_EXPOSURE_CAP_RATIO` | Capability Intervention OS | Max ratio of normal routing exposure during INTERVENTION_ACTIVE. Zone-scoped by default. Applies to new connection assignments only — existing active base unaffected. | 0.30 | Global | Calibration | Event-driven |
 | P103 | `CI_FINANCIAL_SUPPORT_CAP_RATIO` | Capability Intervention OS | Max financial support as ratio of compliant bonus ceiling. Operator-configurable within [0, P104]. | 0.6 | Global | Calibration | Batch |
 | **P104** | `CI_FINANCIAL_SUPPORT_MAX_RATIO` | Capability Intervention OS | **CONSTITUTIONAL.** Hard ceiling on financial support cap ratio. P103 cannot exceed this value. Cannot be changed without OS amendment. Emergency override NOT permitted. | 0.7 | Global | **Tier 1** | Event-driven: binds at intervention record creation |
-| P105 | `CI_INTERVENTION_WINDOW_CYCLES` | Capability Intervention OS | Standard intervention window duration in Quality OS evaluation cycles. P109 overrides this for relapse (fast-track) cases. | 3 cycles | Global | Calibration | Batch: intervention start |
+| ~~P105~~ | ~~`CI_INTERVENTION_WINDOW_CYCLES`~~ | ~~Capability Intervention OS~~ | **RETIRED in CI OS v1.4 (B-CI-2).** Dead parameter — removed from CI OS v1.4 architectural upgrade. ID preserved for audit replay only. | ~~3 cycles~~ | — | **RETIRED** | — |
 | P106 | `CI_RECOVERY_COMPLIANT_CYCLES` | Capability Intervention OS | Consecutive QUAL_STATE_COMPLIANT cycles required before RECOVERY_CONFIRMED. Constraint: P188 ≥ 2 × P106. | 2 cycles | Global | Tier 2 | Batch |
 | ~~P107~~ | ~~`CI_EXTENSION_WINDOW_CYCLES`~~ | ~~Capability Intervention OS~~ | **RETIRED in CI OS v1.2.** PROLONGED_INTERVENTION state eliminated in v1.2 architectural upgrade. P188 absolute duration cap and P189 AT_RISK persistence threshold replace its function. ID preserved for audit replay only. Not consumed by any active service. | ~~2 cycles~~ | — | **RETIRED** | — |
 | P108 | `CI_RELAPSE_DETECTION_CYCLES` | Capability Intervention OS | Cycles after RECOVERY_CONFIRMED within which a new CAPABILITY_RESET_TRIGGERED (is_relapse=true) triggers fast-track intervention. | 3 cycles | Global | Tier 2 | Batch |
 | P109 | `CI_FAST_TRACK_WINDOW_CYCLES` | Capability Intervention OS | Shortened intervention window for fast-track relapse records (is_relapse = true). Deliberately short. | 1 cycle | Global | Tier 2 | Batch |
 | P136 | `CI_MAX_RELAPSES` | CI OS | Maximum cumulative relapse count per CSP. At threshold → CI_EXIT_RECOMMENDED (exit_reason = REPEATED_RELAPSE). Hard cap — no exception. OS alias: P_CI_MAX_RELAPSES. | 2 | Global | Calibration | Event-driven |
-| P137 | `CI_RELAPSE_MEMORY_WINDOW` | CI OS | Cycles for counting relapses. After expiry without relapse, relapse_count resets to 0. CSP gets clean slate. OS alias: P_CI_RELAPSE_MEMORY_WINDOW. | TBD | Global | Calibration | Event-driven |
+| P137 | `CI_RELAPSE_MEMORY_WINDOW` | CI OS | Cycles for counting relapses. After expiry without relapse, relapse_count resets to 0. CSP gets clean slate. OS alias: P_CI_RELAPSE_MEMORY_WINDOW. | 12 cycles | Global | Calibration | Event-driven |
+| P201 | `CI_WALLCLOCK_FALLBACK_HOURS` | CI OS | Wall-clock fail-safe for Quality OS signal liveness. If no QUAL_ event received within this window, CI_EXIT_RECOMMENDED emitted with QUALITY_SIGNAL_TIMEOUT. | TBD | Global | Tier 2 | Event-driven |
 
 ---
 
@@ -392,7 +399,7 @@
 
 ---
 
-## §14 CAEO v1.0 — P165–P166
+## §14 CAEO v1.2 — P165–P166
 
 | ID | Key | Owner OS | Description | Default | Scope | Tier | Binding |
 |---|---|---|---|---|---|---|---|
@@ -481,8 +488,9 @@
 | v1.14 | Mar 22, 2026 | LOCKED | +4 params (P188–P191). CIS/ONB/DAS execution params. |
 | v1.15 | Mar 23, 2026 | LOCKED | +1 param (P192 PA_WITHDRAWAL_TIMEOUT). |
 | v1.16 | Mar 23, 2026 | LOCKED | +4 params (P193–P196). DAS P55-P58 collision resolved. Total: P1–P196 + RC-01–RC-07 (203 IDs, P169 unused). |
-| **v1.17** | **March 23, 2026** | **LOCKED** | **CI OS v1.1 → v1.2 upgrade. §11: P107 (CI_EXTENSION_WINDOW_CYCLES) RETIRED — PROLONGED_INTERVENTION eliminated. P105 description corrected (removed PROLONGED_INTERVENTION reference). P136/P137 descriptions tightened. §13d: P188 key renamed CIS_MAX_INTERVENTION_DURATION_DAYS → CI_MAX_INTERVENTION_DURATION_CYCLES (days→cycles semantic correction), default TBD→12, scope Per-CSP→Global. P189 key renamed CIS_MAX_CONSECUTIVE_AT_RISK → CI_AT_RISK_PERSISTENCE_THRESHOLD, default TBD→6. Cross-parameter dependency table updated. Total: P1–P196 (P107 retired, P169 unused) + RC-01–RC-07 = 203 IDs.** |
+| v1.17 | March 23, 2026 | LOCKED | CI OS v1.1 → v1.2 upgrade. §11: P107 RETIRED. P188/P189 semantics corrected. Total: 203 IDs. |
+| **v1.18** | **April 7, 2026** | **LOCKED** | **Round 2-3 OS reconciliation alignment. 6 new params (P197-P202). P105 retired. 7 defaults updated. 11 section headers updated to current OS versions. P135 ownership corrected (Exit OS → CC OS). P08 description updated (E05 unconditionally true). Total: P1–P201 (P107 retired, P105 retired, P169 unused) + RC-01–RC-07 = 208 IDs.** |
 
 ---
 
-*End of SPR Consolidated v1.17 — LOCKED — March 23, 2026*
+*End of SPR Consolidated v1.18 — LOCKED — April 7, 2026*

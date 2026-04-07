@@ -1,10 +1,10 @@
 # WIOM
 # ENFORCEMENT & FPV OPERATING SYSTEM
-## v1.6 — LOCKED
+## v1.9 — LOCKED
 
 Cluster 2: Integrity & Enforcement | OSTF Compliant (13 Sections)
 Status: LOCKED | Effective: March 19, 2026
-Parallel lock with: Quality OS v1.4
+Parallel lock with: Quality OS v1.12
 
 ---
 
@@ -18,10 +18,10 @@ All parameters use symbolic IDs. Numeric values are set during calibration. Enfo
 | E02 | Restriction Entry | Number of consecutive evaluation windows at QUAL_STATE_NON_COMPLIANT before escalation from PATTERN_WATCH to RESTRICTED. | [___] windows |
 | E03 | Pre-Exit Entry | Number of consecutive evaluation windows at QUAL_STATE_NON_COMPLIANT beyond RESTRICTED before PRE_EXIT signal. | [___] windows |
 | E04 | FPV Investigation Window | Maximum duration for FPV investigation before resolution is required (days). | [___] days |
-| E05 | FPV Suspension Auto-Trigger | Whether FPV_FLAGGED auto-escalates to SUSPENDED after E04 expires without resolution. Boolean. | true / false |
+| E05 | FPV Suspension Auto-Trigger | Whether FPV_FLAGGED auto-escalates to SUSPENDED after E04 expires without resolution. | true (mandatory). FPV investigations must always terminate. Not a configurable parameter. If E04 expires without resolution, auto-escalation to SUSPENDED is unconditional. |
 | E06 | Recovery Freeze Behavior | On QUAL_STATE_RECOVERY: Enforcement holds current posture. No further escalation. No rollback. Structural. | HOLD |
 | E07 | Recovery Clear Behavior | On QUAL_STATE_COMPLIANT: Enforcement auto-clears to ENF_STATE_CLEAR. No manual reset. No probation. Structural. | AUTO_CLEAR |
-| P_FPV_EVIDENCE_WINDOW | FPV Evidence Window | Time window for collecting evidence per EVS before FPV determination. | TBD |
+| P_FPV_EVIDENCE_WINDOW | FPV Evidence Window | Time window for collecting evidence per FPV Classification Rules (§3.2) before FPV determination. | TBD |
 | P_FPV_APPEAL_WINDOW | FPV Appeal Window | Time window for CSP to submit new evidence for re-evaluation. | TBD |
 
 **Parameter Constraint:** Enforcement evaluation cadence is NOT independent. Enforcement consumes Quality evaluation cycles. When Quality updates state per QUAL P01, Enforcement reads the new state. Enforcement never evaluates faster than Quality.
@@ -78,13 +78,29 @@ Reactive to Quality OS composite states. Enforcement never independently detects
 
 Independent detection path. Does NOT consume Quality states. Triggered by fraud, asset damage, safety violations, and other integrity events. Bypasses P15. Bypasses performance ladder entirely.
 
-FPV determination uses the Enforcement Verification Standard (EVS v1.0). FPV is deterministic. EVS defines what constitutes a verified integrity violation. No case-by-case discretion. Evidence must be collected within P_FPV_EVIDENCE_WINDOW. One appeal allowed with new evidence within P_FPV_APPEAL_WINDOW — deterministic re-evaluation only, not negotiation.
+FPV determination is deterministic. Classification rules are inlined below (EVS v1.0 was referenced but never existed as a separate document — rules are canonically defined here per decision B-EN-1). No case-by-case discretion. Evidence must be collected within P_FPV_EVIDENCE_WINDOW. One appeal allowed with new evidence within P_FPV_APPEAL_WINDOW — deterministic re-evaluation only, not negotiation.
+
+**FPV Classification Rules (inlined, formerly EVS v1.0):**
+
+| FPV Type | Detection Source | Classification Criteria | Severity |
+|---|---|---|---|
+| DEVICE_DAMAGE | Field inspection report, telemetry anomaly | Physical damage confirmed by ops inspection. Damage report + photo evidence required. | SERIOUS (default), CRITICAL if repeat pattern |
+| DISINTERMEDIATION | Telemetry, audit trail | CSP bypassing Wiom platform for service delivery. Evidence: traffic routing outside Wiom, credential sharing with third party. | SERIOUS |
+| FRAUD | Audit, telemetry, financial reconciliation | Billing manipulation, fake installations (no customer at location), credential misuse. Evidence: audit trail discrepancy + field verification. | CRITICAL |
+| SAFETY | Field inspection, customer complaint | Unsafe electrical installation, fire hazard, structural risk. Evidence: inspection report. | CRITICAL |
+| DATA_MISUSE | Audit, customer complaint | Customer PII accessed/shared outside authorized use. Evidence: access logs + complaint correlation. | CRITICAL |
+
+**Concurrent FPV Rule (B-EN-2):** One investigation per CSP at a time. Single-track. If multiple FPV events arrive for the same CSP (e.g., DEVICE_DAMAGE + FRAUD), the higher severity wins and becomes the active investigation. Lower-severity event is queued — processed only after the active investigation resolves. Severity ordering: CRITICAL > SERIOUS > WARNING.
+
+**Investigation replacement (EN-J1):** When a higher-severity FPV event arrives during an active investigation (FPV_FLAGGED), the current investigation is closed as SUPERSEDED. A new investigation starts for the higher-severity event. State remains FPV_FLAGGED; investigation subject changes. SUPERSEDED investigation is logged with fpv_event_id, superseded_by, superseded_at.
+
+**FPV during SUSPENDED (EN-J2):** When a new FPV event arrives while CSP is SUSPENDED: if new event severity < CRITICAL, it is absorbed into existing suspension context (logged, no state change). If new event severity = CRITICAL, immediate transition SUSPENDED → TERMINATED.
 
 | State ID | Label | Meaning | Entry Condition |
 |---|---|---|---|
 | ENF_STATE_FPV_CLEAR | FPV Clear | No active integrity investigation. Default. | Default. OR investigation resolved with no action. |
-| ENF_STATE_FPV_FLAGGED | FPV Flagged | Integrity event detected. Investigation active. Immediate trigger (bypasses P15). | FPV event detected via telemetry, audit, field report, or customer complaint AND meets EVS criteria. |
-| ENF_STATE_SUSPENDED | Suspended | Full operational suspension. CSP cannot receive new connections. Existing maintained. | FPV investigation confirms violation per EVS. OR E04 expires without resolution (if E05 = true). |
+| ENF_STATE_FPV_FLAGGED | FPV Flagged | Integrity event detected. Investigation active. Immediate trigger (bypasses P15). | FPV event detected via telemetry, audit, field report, or customer complaint AND meets FPV Classification Rules (§3.2). |
+| ENF_STATE_SUSPENDED | Suspended | Full operational suspension. CSP cannot receive new connections. Existing maintained. | FPV investigation confirms violation per FPV Classification Rules (§3.2). OR E04 expires without resolution (E05 is always true — mandatory). |
 | ENF_STATE_TERMINATED | Terminated | Permanent exit from network. Irreversible. Triggers B2. | FPV confirmed: severity = CRITICAL. OR suspension exceeds [E04] x 2 without resolution. |
 
 **Architectural Rule:** Performance and integrity consequences supersede per §7.1 precedence rules. Integrity consequences override performance consequences — no redundant stacking.
@@ -132,7 +148,7 @@ FPV determination uses the Enforcement Verification Standard (EVS v1.0). FPV is 
 | ENF_LEVER_PRE_EXIT | Pre-Exit Signal | Automatic | Performance | Enters PRE_EXIT. Emits ENFORCE_TRIGGER_PRE_EXIT. Requires CI_EXIT_RECOMMENDED. |
 | ENF_LEVER_RECOVERY_HOLD | Recovery Hold | Automatic | Performance | Freezes posture on RECOVERY. No escalation, no rollback. |
 | ENF_LEVER_AUTO_CLEAR | Auto-Clear | Automatic | Performance | Resets to CLEAR on COMPLIANT. Full reset. No probation. |
-| ENF_LEVER_FPV_FLAG | FPV Flag | Event-driven | Integrity | FPV event per EVS. Enters FPV_FLAGGED. Immediate (P15 bypass). |
+| ENF_LEVER_FPV_FLAG | FPV Flag | Event-driven | Integrity | FPV event per FPV Classification Rules (§3.2). Enters FPV_FLAGGED. Immediate (P15 bypass). |
 | ENF_LEVER_SUSPEND | Suspension | Automatic | Integrity | Enters SUSPENDED. Evidence verification is input only; outcome is automatic. |
 | ENF_LEVER_TERMINATE | Termination | Automatic | Integrity | Enters TERMINATED. Irreversible. Triggers B2 exit. |
 | ENF_LEVER_FPV_CLEAR | FPV Resolution | Manual (Calibration) / Automatic (Autonomous) | Integrity | Investigation resolved. Returns to FPV_CLEAR if no action warranted. |
@@ -165,8 +181,8 @@ Lever count: 10.
 
 | From | To | Condition | Trigger Emitted |
 |---|---|---|---|
-| FPV_CLEAR | FPV_FLAGGED | FPV event detected per EVS. | ENFORCE_TRIGGER_FPV (immediate, P15 bypass, includes damage payload) |
-| FPV_FLAGGED | SUSPENDED | Investigation confirms violation per EVS. OR E04 expires (if E05=true). | ENFORCE_TRIGGER_SUSPENSION -> Allocation (routing=0) + Compensation (payout freeze) |
+| FPV_CLEAR | FPV_FLAGGED | FPV event detected per FPV Classification Rules (§3.2). | ENFORCE_TRIGGER_FPV (immediate, P15 bypass, includes damage payload) |
+| FPV_FLAGGED | SUSPENDED | Investigation confirms violation per FPV Classification Rules (§3.2). OR E04 expires (E05 is always true — mandatory). | ENFORCE_TRIGGER_SUSPENSION -> Allocation (routing=0) + Compensation (payout freeze) |
 | FPV_FLAGGED | FPV_CLEAR | Investigation resolves. No violation confirmed. | ENFORCE_TRIGGER_FPV_CLEARED |
 | SUSPENDED | TERMINATED | Severity = CRITICAL. OR suspension > [E04] x 2. Irreversible. | ENFORCE_TRIGGER_TERMINATION -> Exit OS (B2), Compensation (settlement), Asset Recovery |
 | SUSPENDED | FPV_CLEAR | Suspension reviewed. Violation downgraded. Reinstated. | ENFORCE_TRIGGER_REINSTATEMENT |
@@ -212,11 +228,14 @@ This is not optional. Downstream OSes must implement this precedence logic as an
 
 | Source OS | What Is Read | Interface Type | Frequency |
 |---|---|---|---|
-| Quality OS | QUAL_STATE_COMPLIANT, AT_RISK, NON_COMPLIANT, RECOVERY | State subscription | Per cycle |
-| Telemetry / Audit | FPV events per EVS | Event-driven | As detected |
-| Support OS | Verified complaints flagged as integrity violations | Event-driven | As flagged |
+| Quality OS | QUAL_STATE_COMPLIANT, AT_RISK, NON_COMPLIANT, RECOVERY, INSUFFICIENT_DATA | State subscription | Per cycle |
+| Quality OS | EVALUATION_CYCLE_CLOSED | Quality OS v1.12 | Per evaluation cycle | Cycle-boundary summary with composite + domain states. |
+| Telemetry / Audit | FPV events per FPV Classification Rules (§3.2) | Event-driven | As detected |
+| Quality OS (mediated) | Verified complaints flagged as integrity violations. Superseded: Enforcement no longer reads Support OS directly — Quality OS mediates per INV-SR-18. (Decision B-SR-6.) | Event-driven | As flagged |
 | CI OS | CI_RECOVERY_CONFIRMED | Event-driven | On CI recovery |
 | D&A OS | LOW_CONVERSION_PATTERN_DETECTED | Event-driven | On detection |
+
+**QUAL_STATE_INSUFFICIENT_DATA handling:** QUAL_STATE_INSUFFICIENT_DATA: Enforcement excludes this window from consecutive counters (E02, E03). INSUFFICIENT_DATA is a measurement gap, not a quality state. No escalation, no de-escalation, no counter increment. Window is skipped.
 
 **Explicit exclusion: COMPLAINT_VOLUME_ANOMALY_FLAG — EXCLUDED.** Enforcement OS must NOT consume this event. It is visibility-only per INV-QU-19. Full complaint suppression detection deferred to V2-01.
 
@@ -230,13 +249,34 @@ This is not optional. Downstream OSes must implement this precedence logic as an
 | Asset Recovery OS | ENFORCE_TRIGGER_TERMINATION | Immediate |
 | Data Access OS | Enforcement posture state | On state change |
 | CI OS | CAPABILITY_RESET_TRIGGERED | On trigger rule met |
+| CI OS | RESET_CLEARED | On CI recovery confirmed |
 | RMS | ENFORCEMENT_POSTURE_UPDATED | On posture change |
+| CS (Compensation Service) | ENFORCEMENT_POSTURE_UPDATED | On posture change |
+| DAS (Demand & Allocation Service) | ENFORCEMENT_POSTURE_UPDATED | On posture change |
 
 **ENFORCEMENT_POSTURE_UPDATED:**
 - Class: FACT. Emitter: ES. Entity scope: csp. Partition key: csp_id.
 - Payload: csp_id, posture_state (ACTIVE/RESTRICTED/SUSPENDED/TERMINATED), dominant_track (PERFORMANCE/INTEGRITY), reason_code, posture_changed_at, prior_posture_state.
 - ES resolves precedence internally before emission. RMS never sees competing signals.
 - R1 suppression: threshold values suppressed. R1 sees posture_state, reason_code, timestamp only.
+
+**Internal → External Posture Mapping (B-EN-3):**
+
+| Internal State (Performance Track) | Internal State (Integrity Track) | External posture_state |
+|---|---|---|
+| ENF_STATE_CLEAR | ENF_STATE_FPV_CLEAR | ACTIVE |
+| ENF_STATE_PATTERN_WATCH | ENF_STATE_FPV_CLEAR | ACTIVE |
+| ENF_STATE_RESTRICTED | ENF_STATE_FPV_CLEAR | RESTRICTED |
+| ENF_STATE_PRE_EXIT | ENF_STATE_FPV_CLEAR | RESTRICTED |
+| ENF_STATE_CLEAR | ENF_STATE_FPV_FLAGGED | RESTRICTED |
+| ENF_STATE_PATTERN_WATCH | ENF_STATE_FPV_FLAGGED | RESTRICTED |
+| ENF_STATE_RESTRICTED | ENF_STATE_FPV_FLAGGED | RESTRICTED |
+| ENF_STATE_PRE_EXIT | ENF_STATE_FPV_FLAGGED | RESTRICTED |
+| ENF_STATE_CLEAR | ENF_STATE_SUSPENDED | SUSPENDED |
+| ANY | ENF_STATE_SUSPENDED | SUSPENDED |
+| ANY | ENF_STATE_TERMINATED | TERMINATED |
+
+PATTERN_WATCH is internal — does not surface externally. PRE_EXIT maps to RESTRICTED externally (Exit OS owns communication, not Enforcement). FPV_FLAGGED maps to RESTRICTED (investigation active, consequences applied). Integrity always wins per §7.1 precedence.
 
 **CI_RECOVERY_CONFIRMED -> RESET_CLEARED:**
 When Enforcement OS receives CI_RECOVERY_CONFIRMED from CIS:
@@ -267,7 +307,8 @@ When Enforcement OS receives CI_RECOVERY_CONFIRMED from CIS:
 | INV-ENF-10 | ENFORCEMENT_POSTURE_UPDATED carries single posture_state after precedence resolution. ES never emits competing states. | Dual-track structure not exported. dominant_track provides traceability only. |
 | INV-ENF-15 | CI Exhaustion Required for Exit. PRE_EXIT requires CI_EXIT_RECOMMENDED. No CSP enters exit path without CI having attempted rehabilitation. P101 <= E02 is an architectural invariant. | Constitutional — not a calibration parameter. |
 | INV-ENF-16 | Health Self-Proof. ES must emit ES_HEALTHY_CYCLE_CONFIRMED each cycle. Absence signals stale posture to downstream. | Downstream must not apply posture-dependent logic from stale data. |
-| INV-ENF-17 | FPV Is EVS-Governed. No FPV determination may occur outside EVS v1.0 rules. No discretionary FPV. If EVS doesn't cover the case, FPV cannot be issued — EVS must be amended first. | EVS is the sole standard. |
+| INV-ENF-17 | FPV Is Classification-Rule-Governed. No FPV determination may occur outside the FPV Classification Rules defined in §3.2. No discretionary FPV. If the rules don't cover the case, FPV cannot be issued — rules must be amended via OS version bump first. (Formerly EVS v1.0 — inlined per B-EN-1.) | Classification Rules table in §3.2 is the sole standard. |
+| INV-ENF-19 | Single FPV Investigation. At most one active FPV investigation per CSP at any time. Higher severity wins. Lower-severity events queued until active investigation resolves. (Decision B-EN-2.) | Single-track enforcement per csp_id. |
 | INV-ENF-18 | No Enforcement From Visibility-Only Signals. Enforcement must not consume signals marked visibility-only. COMPLAINT_VOLUME_ANOMALY_FLAG is the first such signal. | Firewall against enforcement consumption. |
 
 ---
@@ -295,7 +336,7 @@ Current enforcement posture, current integrity status, restriction details, enab
 
 ### 11.2 What the CSP Does NOT See
 
-PATTERN_WATCH state, E02/E03 window counts, PRE_EXIT status, other CSPs' states, FPV trigger payload details, EVS threshold values.
+PATTERN_WATCH state, E02/E03 window counts, PRE_EXIT status, other CSPs' states, FPV trigger payload details, FPV Classification Rules threshold values.
 
 ---
 
@@ -327,6 +368,9 @@ Enforcement OS explicitly does NOT: compute SLA, determine routing math, calcula
 | v1.5 | March 7, 2026 | LOCKED | ENFORCEMENT_POSTURE_UPDATED canonical event added. INV-ENF-10 (single posture after precedence). Resolves OI-RMS-02. |
 | v1.6 | March 15, 2026 | LOCKED | CAPABILITY_RESET_TRIGGERED added as outbound event (CI OS trigger). CI_RECOVERY_CONFIRMED consumption rule added -> RESET_CLEARED gains new trigger path. |
 | v1.6 | March 19, 2026 | LOCKED | BDN amendments: (1) PRE_EXIT gate strengthened per BDN-ENF-01 — CI_EXIT_RECOMMENDED required, CI_NOT_APPLICABLE removed, P101<=E02 bilateral invariant, INV-ENF-15. (2) ES health proof per BDN-ENF-02 — ES_HEALTHY_CYCLE_CONFIRMED, INV-ENF-16. (3) FPV via EVS per BDN-ENF-03 — deterministic, P_FPV_EVIDENCE_WINDOW, P_FPV_APPEAL_WINDOW, INV-ENF-17. (4) LOW_CONVERSION_PATTERN_DETECTED consumption per BDN-DA-01. (5) COMPLAINT_VOLUME_ANOMALY_FLAG explicitly excluded per BDN-QU-03, INV-ENF-18. |
+| v1.7 | April 6, 2026 | LOCKED | **Amendment pass (Round 2 reconciliation).** (B-EN-1) FPV Classification Rules inlined into §3.2 — EVS v1.0 never existed as separate doc. Classification table + criteria defined canonically. (B-EN-2) Concurrent FPV rule: one investigation per CSP, higher severity wins, single-track. INV-ENF-19 added. (B-EN-3) Internal→External posture mapping table added to §8.2 (8 internal states → 4 external: ACTIVE/RESTRICTED/SUSPENDED/TERMINATED). (B-SR-6) "Support OS" removed from reads-from — Quality OS mediates per INV-SR-18. |
+| v1.8 | April 6, 2026 | LOCKED | **Amendment pass (judgment + finding resolution).** (EN-J1) Investigation replacement rule: higher-severity FPV supersedes active investigation, SUPERSEDED logged. (EN-J2) FPV during SUSPENDED: sub-CRITICAL absorbed, CRITICAL triggers immediate TERMINATED. (EN-F1) FPV_FLAGGED entry condition: "meets EVS criteria" → "meets FPV Classification Rules (§3.2)." (EN-F2) §11.2: "EVS threshold values" → "FPV Classification Rules threshold values." (EN-F3) Document Certification: "FPV via EVS" → "FPV via Classification Rules (§3.2)." (EN-F6) §8.2 posture mapping table completed: PATTERN_WATCH+FPV_FLAGGED, RESTRICTED+FPV_FLAGGED, PRE_EXIT+FPV_FLAGGED rows added (all → RESTRICTED). (EN-F7) RESET_CLEARED added to §8.2 writes-to table (CI OS target). |
+| v1.9 | April 6, 2026 | LOCKED | **Cross-OS audit fixes (LOCKED decisions).** (S1-A) QUAL_STATE_INSUFFICIENT_DATA added to §8.1 Reads-From — excluded from E02/E03 consecutive counters, window skipped. (S2-1) EVALUATION_CYCLE_CLOSED added to §8.1 Reads-From from Quality OS v1.12. (S2-3) CS (Compensation Service) and DAS (Demand & Allocation Service) added as consumers of ENFORCEMENT_POSTURE_UPDATED in §8.2 Writes-To. (S2-4) E05 changed from configurable boolean to mandatory true — FPV investigations must always terminate, auto-escalation to SUSPENDED on E04 expiry is unconditional. |
 
 ---
 
@@ -344,10 +388,10 @@ Enforcement OS explicitly does NOT: compute SLA, determine routing math, calcula
 | Parameters symbolic | Yes |
 | VBC enforced | Yes |
 | Separation of concerns | Yes |
-| FPV via EVS | Yes |
+| FPV via Classification Rules (§3.2) | Yes |
 | CI gate on PRE_EXIT | Yes |
 | Health self-proof | Yes |
 
 ---
 
-*End of Enforcement & FPV OS v1.6 — LOCKED*
+*End of Enforcement & FPV OS v1.9 — LOCKED*

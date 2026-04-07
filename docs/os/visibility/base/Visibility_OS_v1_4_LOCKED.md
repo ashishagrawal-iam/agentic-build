@@ -1,10 +1,10 @@
-# Visibility OS v1.3
+# Visibility OS v1.4
 
 **Wave:** 2
 **Status:** LOCKED
-**Lock Date:** March 19, 2026
+**Lock Date:** April 6, 2026
 **Previously called:** Data Access & Dashboard OS (renamed for architectural precision)
-**Depends On:** Connection Lifecycle OS v1.3, Demand & Allocation OS v1.4, Quality OS v1.10, Enforcement & FPV OS v1.6, Compensation OS v1.9, Payment & Settlement OS v1.8, Exit OS v1.7, Capacity & Coverage OS v1.4, SPR v1.17, CAEO v1.0
+**Depends On:** Connection Lifecycle OS v1.5, Demand & Allocation OS v1.7, Quality OS v1.12, Enforcement & FPV OS v1.9, Compensation OS v2.3, Payment & Settlement OS v3.2, Exit OS v1.10, Capacity & Coverage OS v1.6, SPR v1.17, CAEO v1.2
 **Depended On By:** CSP App (execution surface), Ops Dashboard (execution surface), Read Model Service (Runtime Architecture v1.2 RMS)
 **Architecture Reference:** Wiom System Architecture Reference v1.1.4 — this OS sits in the Authority Stack (Level 3 — OS Universe), governs the read-model layer across all execution pathways.
 
@@ -142,14 +142,14 @@ Every read model projection has a state that reflects the currency of its underl
 | L2 | P82 | lag > P82 |
 | L3 | P83 | lag > P83 |
 
-**Unavailability threshold:** P84 is a universal threshold across all tiers. When lag > P84, the projection transitions to UNAVAILABLE regardless of tier.
+**Unavailability threshold:** P84 is a tier-relative formula. P84 = tier_max x multiplier (where multiplier is a single SPR-governed parameter, default 3x). Each tier has its own computed P84 value based on its tier_max: L1 P84 = P81 x 3 (default 180s), L2 P84 = P82 x 3 (default 15min), L3 P84 = P83 x 3 (default 3hr). When lag exceeds the tier's computed P84 value, the projection transitions to UNAVAILABLE.
 
 **Projection state transitions:**
 
 ```
 LIVE -> STALE         when source event lag > tier threshold (P81 / P82 / P83 per tier)
 STALE -> LIVE         when source events resume and projection is rebuilt within tier threshold
-STALE -> UNAVAILABLE  when lag > P84 (universal unavailability threshold)
+STALE -> UNAVAILABLE  when lag > P84(tier) (tier-relative: P84 = tier_max × multiplier per tier)
 UNAVAILABLE -> LIVE   when source fully restored and projection rebuilt within tier threshold
 LIVE -> UNAVAILABLE   on catastrophic source failure (no transition through STALE)
 ```
@@ -192,15 +192,15 @@ The complete access rules for each signal class by role.
 | **Own device custody state** | Asset Custody OS | EXPOSED | EXPOSED | SUPPRESSED | SUPPRESSED | L2 |
 | **System health / runtime signals** | Runtime Architecture | SUPPRESSED | EXPOSED | ABSTRACTED | EXPOSED | L1 |
 | **Event bus throughput / errors** | Runtime Architecture | SUPPRESSED | SUPPRESSED | SUPPRESSED | EXPOSED | L1 |
-| **Payment pipeline status** | Payment OS | SUPPRESSED | EXPOSED | SUPPRESSED | EXPOSED (aggregated health only) | L1 |
-| **Settlement failure rate** | Payment OS | SUPPRESSED | EXPOSED | SUPPRESSED | EXPOSED (aggregated rate only) | L1 |
+| **Payment pipeline status** | Payment OS | SUPPRESSED | EXPOSED | SUPPRESSED | EXPOSED (aggregated health only) | L1 | *(Stale: Superseded by Payment OS v3.2 per-event credit model)* |
+| **Settlement failure rate** | Payment OS | SUPPRESSED | EXPOSED | SUPPRESSED | EXPOSED (aggregated rate only) | L1 | *(Stale: Superseded by Payment OS v3.2 per-event credit model)* |
 | **Exposure band (own)** | Capacity OS | EXPOSED | EXPOSED | SUPPRESSED | SUPPRESSED | L2 |
 | **Exposure band threshold indicator** | Capacity OS | EXPOSED (direction only: improving / stable / declining) | EXPOSED | SUPPRESSED | SUPPRESSED | L2 |
 | **Allocation pool composition** | D&A OS | SUPPRESSED | SUPPRESSED | SUPPRESSED | SUPPRESSED | — |
 
 **Permanent suppression rule (INV-VIS-01):** Allocation routing logic and allocation pool composition are permanently suppressed for all roles. No exception path. These are the signals most susceptible to gaming — knowing how routing works or how many eligible CSPs exist in a zone would enable strategic behavior that undermines P1, P7, and P11.
 
-**R4 economic signal boundary rule:** Engineering (R4) may see aggregated pipeline health signals — `PAYMENT_PIPELINE_STATUS` and `SETTLEMENT_FAILURE_RATE` — for the purpose of debugging settlement flows. R4 must not see: individual settlement amounts, CSP identifiers associated with settlements, or individual settlement records. The boundary is: **pipeline health state and aggregate failure rate are visible; financial data and CSP-identified records are not.** This boundary is enforced at the projection layer (VM-07). R4 economic visibility is strictly limited to what is needed to determine whether a pipeline is healthy, degraded, or failing — not to understand its economic content.
+**R4 economic signal boundary rule:** Engineering (R4) may see aggregated pipeline health signals — `PAYMENT_PIPELINE_STATUS` and `SETTLEMENT_FAILURE_RATE` — for the purpose of debugging settlement flows. R4 must not see: individual settlement amounts, CSP identifiers associated with settlements, or individual settlement records. The boundary is: **pipeline health state and aggregate failure rate are visible; financial data and CSP-identified records are not.** This boundary is enforced at the projection layer (VM-07). R4 economic visibility is strictly limited to what is needed to determine whether a pipeline is healthy, degraded, or failing — not to understand its economic content. *(Note: Settlement-specific signals `PAYMENT_PIPELINE_STATUS` and `SETTLEMENT_FAILURE_RATE` are stale — superseded by Payment OS v3.2 per-event credit model. R4 boundary rule applies to whatever replacement pipeline health signals Payment OS v3.0 defines.)*
 
 ### 4.4 Read Model Catalogue
 
@@ -210,7 +210,7 @@ The defined read models this OS governs. Each is a named projection with an assi
 |---|---|---|---|---|
 | `CSP_CONNECTION_VIEW` | R1, R2 | L1 | `CL_*` events | Current state of all connections assigned to this CSP. State, zone, install status. |
 | `CSP_QUALITY_VIEW` | R1, R2 | L2 | `QUAL_*` events | Current SLA state. AT_RISK / NON_COMPLIANT flags. No measurement details for R1. |
-| `CSP_EARNINGS_VIEW` | R1, R2 | L2 | Compensation OS outbound | Earnings summary: base payout, bonus tier, settlement status. No formula for R1. |
+| `CSP_EARNINGS_VIEW` | R1, R2 | L2 | Compensation OS outbound | Earnings summary: base payout, bonus tier. No formula for R1. *(Settlement status field is stale — superseded by Payment OS v3.2 per-event credit model.)* |
 | `CSP_EXPOSURE_VIEW` | R1, R2 | L2 | Capacity OS outbound | Current exposure band, direction indicator (improving / stable / declining). |
 | `CSP_ENFORCEMENT_VIEW` | R1, R2 | L1 | Enforcement OS outbound | Own enforcement posture: ACTIVE / RESTRICTED / SUSPENDED / TERMINATED. Reason code. No threshold values for R1. |
 | `ZONE_HEALTH_VIEW` | R2, R3 | L2 | CCS events | Zone supply state, redundancy tier, routing failure counts. Not CSP-identified for R3. |
@@ -219,7 +219,7 @@ The defined read models this OS governs. Each is a named projection with an assi
 | `STRATEGY_AGGREGATE_VIEW` | R3 | L3 | All OS outbound (aggregated) | System-level metrics: total active connections, zone viability summary, exit rate, quality distribution. |
 | `AUDIT_TRAIL_VIEW` | R2 | L3 | Audit Log | Connection lifecycle history. Full transition record for a given connection_id. |
 | `CHANGE_NOTICE_VIEW` | R1, R2 | L1 | SYSTEM_CHANGE_NOTICE, CHANGE_ACKNOWLEDGED | Change history: what changed, old to new values, effective_at, reason category. Acknowledgment status per CSP. Last 30 days visible. R1 sees changes affecting their zones/economics/routing. R2 sees all changes system-wide. Internal-only changes (no CSP impact) are not surfaced to R1. |
-| `CUSTOMER_ACCESS_VIEW` | R3 (Customer) | L1 | CAEO_ACCESS_STATE_CHANGED, CUSTOMER_ENTITLEMENT_EXTENDED | Resolved customer access state (semantic labels): ENABLED maps to "service active", BLOCKED maps to "recharge needed", BLOCKED_BY_SUPPLY maps to "service interrupted". Plan end date (updated on extension). Final customer-facing copy is a product decision governed by customer communication standards, not this OS. Customer does not see CSP recharge state, supply internals, disruption computation, or extension threshold logic. R1 (CSP) does not see individual customer access states. |
+| `CUSTOMER_ACCESS_VIEW` | — | L1 | CAEO_ACCESS_STATE_CHANGED, CUSTOMER_ENTITLEMENT_EXTENDED | **Execution-layer only.** Customer is not an OS-level visibility principal. This read model defines the resolved customer access state (semantic labels): ENABLED maps to "service active", BLOCKED maps to "recharge needed", BLOCKED_BY_SUPPLY maps to "service interrupted". Plan end date (updated on extension). Final customer-facing copy is a product decision governed by customer communication standards, not this OS. Delivery to the Customer App is an execution-layer concern — not governed by Visibility OS principal assignments. Customer does not see CSP recharge state, supply internals, disruption computation, or extension threshold logic. R1 (CSP) does not see individual customer access states. |
 
 ### 4.5 R1 Visibility Rules for Compensation and Deposit Events
 
@@ -276,7 +276,7 @@ All parameters are SPR-governed. IDs are provisional (P81-P90 range, pending SPR
 | P81 | `T_latency_L1_max` | Maximum acceptable lag for L1 (near-real-time) read models | 60 seconds | Global | Tier 2 |
 | P82 | `T_latency_L2_max` | Maximum acceptable lag for L2 (short refresh) read models | 5 minutes | Global | Tier 2 |
 | P83 | `T_latency_L3_max` | Maximum acceptable lag for L3 (periodic) read models | 1 hour | Global | Tier 3 |
-| P84 | `T_stale_max_duration` | Maximum time a projection may remain STALE before transitioning to UNAVAILABLE | 3x latency tier max | Global | Tier 2 |
+| P84 | `T_stale_max_duration` | Maximum time a projection may remain STALE before transitioning to UNAVAILABLE. Tier-relative formula: P84 = tier_max × multiplier. Each tier computes its own P84 value (L1: P81×3 = 180s, L2: P82×3 = 15min, L3: P83×3 = 3hr). | 3x (multiplier) | Per-tier (computed) | Tier 2 |
 | P85 | `T_visibility_audit_retention` | Minimum retention period for Audit Trail View records | 365 days | Global | Tier 1 |
 | P86 | `N_alert_routing_failure_threshold` | Count of ALLOC_STATE_ROUTING_FAILURE events in a zone within a cycle that triggers OPERATIONAL_ALERTS_VIEW escalation | 3 | Per-zone | Tier 2 |
 | P87 | `T_exposure_direction_window` | Rolling window for computing exposure band direction indicator (improving / stable / declining) | 2 cycles | Per-CSP | Tier 3 |
@@ -297,18 +297,18 @@ Visibility OS must be locked before engineering builds the Read Model Service (R
 
 | Source OS | Signal Consumed | Purpose |
 |---|---|---|
-| Connection Lifecycle OS v1.1 | All `CL_*` events | `CSP_CONNECTION_VIEW`, connection counts for strategy aggregates |
-| Quality OS v1.6 | `QUAL_STATE_*` events | `CSP_QUALITY_VIEW` |
-| Enforcement & FPV OS v1.4 | Enforcement posture events | `CSP_ENFORCEMENT_VIEW` |
-| Compensation OS v1.5 | Compensation outbound events | `CSP_EARNINGS_VIEW` |
-| Payment & Settlement OS v1.4 | Settlement state events | `CSP_EARNINGS_VIEW` (payment status) |
-| Exit OS v1.6 | Exit state events (S0-S6) | `CSP_CONNECTION_VIEW` (exit-flagged connections), `OPERATIONAL_ALERTS_VIEW` |
-| Capacity & Coverage OS v1.1 | Zone topology, eligibility, cap, redundancy signals | `ZONE_HEALTH_VIEW`, `CSP_EXPOSURE_VIEW`, `STRATEGY_AGGREGATE_VIEW` |
-| Demand & Allocation OS v1.2 | `ALLOC_STATE_ROUTING_FAILURE`, `ALLOC_STATE_ZONE_SUPPLY` | `OPERATIONAL_ALERTS_VIEW`, `ZONE_HEALTH_VIEW` |
-| Asset Custody OS v1.3 | Device custody state | `CSP_CONNECTION_VIEW` (device status) |
+| Connection Lifecycle OS v1.5 | All `CL_*` events | `CSP_CONNECTION_VIEW`, connection counts for strategy aggregates |
+| Quality OS v1.12 | `QUAL_STATE_*` events | `CSP_QUALITY_VIEW` |
+| Enforcement & FPV OS v1.9 | Enforcement posture events | `CSP_ENFORCEMENT_VIEW` |
+| Compensation OS v2.3 | Compensation outbound events | `CSP_EARNINGS_VIEW` |
+| Payment & Settlement OS v3.2 | Settlement state events | `CSP_EARNINGS_VIEW` (payment status) *(Settlement state events are stale — superseded by Payment OS v3.2 per-event credit model)* |
+| Exit OS v1.10 | Exit state events (S0-S6), EXIT_TRIGGER_VISIBILITY_RESTRICT | `CSP_CONNECTION_VIEW` (exit-flagged connections), `OPERATIONAL_ALERTS_VIEW`. EXIT_TRIGGER_VISIBILITY_RESTRICT: cross-OS signal from Exit OS that restricts visibility for a CSP entering exit process — suppresses forward-looking signals (exposure band direction, zone eligibility) to prevent gaming during exit. |
+| Capacity & Coverage OS v1.6 | Zone topology, eligibility, cap, redundancy signals | `ZONE_HEALTH_VIEW`, `CSP_EXPOSURE_VIEW`, `STRATEGY_AGGREGATE_VIEW` |
+| Demand & Allocation OS v1.7 | `ALLOC_STATE_ROUTING_FAILURE`, `ALLOC_STATE_ZONE_SUPPLY` | `OPERATIONAL_ALERTS_VIEW`, `ZONE_HEALTH_VIEW` |
+| Asset Custody OS v1.8 | Device custody state | `CSP_CONNECTION_VIEW` (device status) |
 | Runtime Architecture v1.2 | Service health, event bus signals | `SYSTEM_HEALTH_VIEW` |
 | SPR v1.2 | Parameters P81-P90 | Latency tier thresholds, alert triggers |
-| CAEO v1.0 | CAEO_ACCESS_STATE_CHANGED, CUSTOMER_ENTITLEMENT_EXTENDED | Resolved customer access state for customer app rendering |
+| CAEO v1.2 | CAEO_ACCESS_STATE_CHANGED, CUSTOMER_ENTITLEMENT_EXTENDED | Resolved customer access state for customer app rendering |
 
 ### 6.3 Downstream Dependencies (Writes To)
 
@@ -324,7 +324,7 @@ Visibility OS does **not** write to any OS. It produces read model projections f
 
 ### 6.4 Stub Interfaces (Pending)
 
-- Compensation OS detailed settlement breakdown — currently abstracted for R1; detailed partner settlement view deferred to future amendment.
+- Compensation OS detailed settlement breakdown — currently abstracted for R1; detailed partner settlement view deferred to future amendment. *(Stale: Superseded by Payment OS v3.2 per-event credit model. Settlement breakdown is no longer a separate interface — per-credit events are now consumed directly.)*
 
 ---
 
@@ -409,7 +409,7 @@ Visibility OS inherits source authority from upstream OS event contracts. It doe
 
 | ID | Assumption | Risk if Wrong | Mitigation |
 |---|---|---|---|
-| **ASM-VIS-01** | All upstream OSes emit complete, well-formed events through the Event Bus. Visibility OS assumes it can reconstruct read models from events alone without needing direct state store access. | If upstream events are incomplete or malformed, read models will be incorrect or stale. | Event Bus source validation (Architecture Reference §8A) is the first gate. Visibility OS monitors for event gaps per read model and transitions to STALE when gaps exceed P84. |
+| **ASM-VIS-01** | All upstream OSes emit complete, well-formed events through the Event Bus. Visibility OS assumes it can reconstruct read models from events alone without needing direct state store access. | If upstream events are incomplete or malformed, read models will be incorrect or stale. | Event Bus source validation (Architecture Reference §8A) is the first gate. Visibility OS monitors for event gaps per read model and transitions to STALE when gaps exceed the tier-relative P84 threshold. |
 | **ASM-VIS-02** | Role assignment (which user is R1 / R2 / R3 / R4) is managed correctly by the execution-layer identity system. Visibility OS trusts role assertions from the authenticated session. | If role assignment is wrong (e.g., a CSP is credentialed as R2), they would receive Ops-level visibility. | Identity management is execution-layer governance. This OS defines what each role sees; the organization defines who holds each role. Role assignment errors are an organizational risk, not a Visibility OS design risk. |
 | **ASM-VIS-03** | Latency tier defaults (P81-P83) are appropriate for Wave 2 launch conditions. The system can sustain L1 (60s) refresh rates at launch scale. | At higher scale, L1 projections may not be sustainable within budget, requiring tier relaxation. | Parameters P81-P83 are Tier 2 — adjustable by SPR amendment without Visibility OS unlock. Tier values can be relaxed as needed. |
 | **ASM-VIS-04** | The Read Model Service (RMS) is a single downstream consumer of Visibility OS projections. Multiple competing RMS implementations do not exist simultaneously. | Multiple RMS instances with different projection logic would create inconsistent visibility across surfaces. | Runtime Architecture v1.2 defines RMS as a single service. Engineering owns the implementation. |
@@ -450,13 +450,14 @@ Visibility OS inherits source authority from upstream OS event contracts. It doe
 | v1.1 | 2026-03-07 | Four structural fixes from consultant review. (1) VM-06: Projection state authority. (2) VM-07: Suppression enforcement at projection layer. (3) Latency parameter mapping corrected. (4) R4 economic signal boundary added. INV-VIS-11 added. LOCKED. | Satyam + Claude |
 | v1.2 | 2026-03 | VIS-CS-R1 rule added: COMP_CONNECTION_CREDIT_ISSUED R1 visibility -- credit_type, amount, connection_id, issued_at, earning_period_id EXPOSED; recharge_event_ref SUPPRESSED. VIS-PS-R1 rule added: DEPOSIT_BALANCE_UPDATED R1 visibility -- all balance fields EXPOSED; condition_ref and entry_sequence SUPPRESSED. INV-VIS-12 and INV-VIS-13 added. LOCKED. | Satyam + Claude |
 | v1.3 | 2026-03-19 | (1) Change communication protocol per BDN-VIS-01 -- CHANGE_NOTICE_VIEW (RM-VIS-11) added for SYSTEM_CHANGE_NOTICE + CHANGE_ACKNOWLEDGED consumption. INV-VIS-08 replaced (no silent partner-impacting changes). (2) CAEO event consumption per OI-CAEO-03 -- CUSTOMER_ACCESS_VIEW (RM-VIS-12) added for customer access state rendering. Two new inbound events (CAEO_ACCESS_STATE_CHANGED, CUSTOMER_ENTITLEMENT_EXTENDED). CAEO v1.0 added as upstream dependency. Read model count: 10 to 12. Invariant count: 11 to 13. | Satyam + Claude |
+| v1.4 | 2026-04-06 | Reconciliation amendment pass. (1) [B-VI-1] P84 changed from contradictory "universal threshold" to tier-relative formula: P84 = tier_max × multiplier (default 3x). Each tier computes its own P84 value. Scope changed from Global to Per-tier. (2) [B-VI-2] Customer removed as OS-level visibility principal. CUSTOMER_ACCESS_VIEW role changed from "R3 (Customer)" to execution-layer-only — Customer App delivery is not governed by Visibility OS principal assignments. (3) [A5] Settlement references annotated as stale: "Settlement failure rate", "Payment pipeline status", R4 economic signal boundary rule settlement refs, CSP_EARNINGS_VIEW settlement status, stub settlement interface — all marked "Superseded by Payment OS v3.2 per-event credit model". (4) [A4] EXIT_TRIGGER_VISIBILITY_RESTRICT registered in reads-from under Exit OS — cross-OS signal that restricts forward-looking visibility for CSPs entering exit process. | Satyam + Claude |
 
 ---
 
 ### Lock Status
 
-**LOCKED.** March 19, 2026. Read Model Service specification may now be built against this locked version.
+**LOCKED.** April 6, 2026. Read Model Service specification may now be built against this locked version.
 
 ---
 
-*Visibility OS v1.3 — LOCKED — March 19, 2026 — Wiom Internal*
+*Visibility OS v1.4 — LOCKED — April 6, 2026 — Wiom Internal*

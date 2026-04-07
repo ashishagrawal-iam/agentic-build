@@ -1,11 +1,11 @@
-# System Parameter Registry — Consolidated v1.18
-## Wiom OS Universe — P1–P201 + RC-01–RC-07
+# System Parameter Registry — Consolidated v1.21
+## Wiom OS Universe — P1–P203 + RC-01–RC-07
 
 **Status:** LOCKED
 **Date:** April 7, 2026
-**Total parameters:** P1–P201 (P107 retired, P105 retired, P169 unused) + RC-01–RC-07 = 208 IDs
-**Supersedes:** SPR v1.17 (March 23, 2026)
-**Amendment:** Round 2-3 OS reconciliation alignment. 6 new params (P197-P202), P105 retired, 7 defaults updated, 11 section headers updated, P135 ownership corrected.
+**Total parameters:** P1–P203 (P107 retired, P105 retired, P158 deprecated, P169 unused) + RC-01–RC-07 = 210 IDs
+**Supersedes:** SPR v1.20 (April 7, 2026)
+**Amendment:** S2 audit remediation. (1) P203 registered: EX_R1_WORKFLOW_EVASION_GRACE_HOURS (Exit OS, 72h). (2) P100 default corrected from 2 → 3 per SR OS v1.4. (3) D&A OS version refs updated to v1.8.
 
 ---
 
@@ -121,7 +121,7 @@
 
 ---
 
-## §5 Exit OS v1.10 — P23–P39, P132–P134, P170–P172
+## §5 Exit OS v1.10 — P23–P39, P132–P134, P170–P172, P203
 
 *Govern S2–S6 stage timers, R1/R2 pattern thresholds, B1 viability assessment triggers, cooloff periods, and displaced R1 grace windows.*
 
@@ -150,10 +150,11 @@
 | P170 | `EX_R1_RESPONSIVENESS_GRACE_HRS` | Exit OS | Grace window (hours) after R1 responsiveness degradation trigger before consequence. | 48 hours | Global | Calibration | Event-driven |
 | P171 | `EX_R1_TASK_GRACE_HRS` | Exit OS | Grace window (hours) after R1 task non-completion trigger before consequence. | 24 hours | Global | Calibration | Event-driven |
 | P172 | `EX_COOLOFF_ABORT` | Exit OS | Mandatory waiting period after EXIT_ABORTED before a new B1 exit can be initiated for the same CSP. Prevents abort-gaming. | TBD | Global | Calibration | Event-driven: binds at EXIT_ABORTED timestamp |
+| P203 | `EX_R1_WORKFLOW_EVASION_GRACE_HRS` | Exit OS | Grace window (hours) after R1 workflow evasion trigger before consequence. Per Exit OS v1.10 §5.3: 72 hours. | 72 hours | Global | Calibration | Event-driven |
 
 ---
 
-## §6 D&A OS v1.7 — P40–P54, P138–P143, P199–P200
+## §6 D&A OS v1.8 — P40–P54, P138–P143, P187, P191, P193–P196, P199–P200
 
 *Govern allocation routing, CSP eligibility windows, capacity caps, routing score weights, retry limits, conversion patterns, and emergency overrides.*
 
@@ -276,7 +277,7 @@
 | P97 | `SR_CUSTOMER_VERIFICATION_TIMEOUT` | Support & Resolution OS | Timeout for customer confirmation in PENDING_VERIFICATION state before system fallback. | 2 hours | Global | Tier 2 | Event-driven |
 | P98 | `SR_TELEMETRY_CONFIRMATION_WINDOW` | Support & Resolution OS | Window for telemetry-based resolution verification after CSP marks resolved. | 15 minutes | Global | Tier 3 | Event-driven |
 | P99 | `SR_MAX_CONTACT_ATTEMPTS` | Support & Resolution OS | Maximum contact attempts to customer for verification before complaint auto-closes as UNRESOLVABLE. | 3 | Global | Tier 2 | Event-driven |
-| P100 | `SR_MAX_ROUTING_RETRY_ATTEMPTS` | Support & Resolution OS | Maximum task routing retry attempts before complaint escalation triggered. | 2 | Global | Tier 3 | Event-driven |
+| P100 | `SR_MAX_ROUTING_RETRY_ATTEMPTS` | Support & Resolution OS | Maximum task routing retry attempts before complaint escalation triggered. | 3 | Global | Tier 3 | Event-driven |
 | P153 | `SR_TIE_WINDOW` | SR OS | Maximum window (seconds) for resolution-vs-escalation tie-break. | ≤ 1 second | Global | Tier 3 | Event-driven |
 | P154 | `SR_RECLASS_WINDOW` | SR OS | Window (hours) after intake within which reclassification to PLATFORM is permitted. | 48 hours | Global | Tier 3 | Event-driven |
 | P155 | `SR_REOPEN_WINDOW` | SR OS | Window (hours) after resolution within which reopen = same issue. | 48 hours | Global | Tier 3 | Event-driven |
@@ -339,10 +340,11 @@
 
 | ID | Key | Owner OS | Description | Default | Scope | Tier | Binding |
 |---|---|---|---|---|---|---|---|
-| P158 | `PA_SETTLEMENT_RESERVE_MODE` | Payment OS | Settlement reserve mode: PROVISIONAL (v1) or STRICT (v2). | PROVISIONAL | Global | Tier 3 | Static |
+| ~~P158~~ | ~~`PA_SETTLEMENT_RESERVE_MODE`~~ | ~~Payment OS~~ | **DEPRECATED in Payment OS v3.0.** Settlement reserve mode removed in per-event credit model. | ~~PROVISIONAL~~ | — | **DEPRECATED** | — |
 | P175 | `PA_WITHDRAWAL_DAYS` | Payment OS | Fixed days of the week when CSP withdrawals are permitted. | [TUESDAY, FRIDAY] | Global | Tier 2 (Calibration) | Static |
 | P176 | `PA_MAX_WITHDRAWALS_PER_DAY` | Payment OS | Maximum withdrawal transactions per CSP per withdrawal day. | 1 | Global | Tier 2 (Calibration) | Static |
-| P192 | `PA_WITHDRAWAL_TIMEOUT` | Payment OS | Max duration (hours) a withdrawal can remain in INITIATED state before forced to FAILED. | 24 | Global | Tier 2 (Calibration) | Event-driven |
+| P192 | `PA_WITHDRAWAL_TIMEOUT` | Payment OS | Max duration (hours) for a bank withdrawal call before forced to FAILED. | 24 | Global | Tier 2 (Calibration) | Event-driven |
+| P202 | `PA_RECONCILIATION_SCHEDULE` | Payment OS | Cron schedule for daily wallet-liability reconciliation task. Triggers internal reconciliation job. | Daily (02:00 IST / 20:30 UTC previous day) | Global | Tier 3 | Static |
 
 ---
 
@@ -489,8 +491,11 @@
 | v1.15 | Mar 23, 2026 | LOCKED | +1 param (P192 PA_WITHDRAWAL_TIMEOUT). |
 | v1.16 | Mar 23, 2026 | LOCKED | +4 params (P193–P196). DAS P55-P58 collision resolved. Total: P1–P196 + RC-01–RC-07 (203 IDs, P169 unused). |
 | v1.17 | March 23, 2026 | LOCKED | CI OS v1.1 → v1.2 upgrade. §11: P107 RETIRED. P188/P189 semantics corrected. Total: 203 IDs. |
-| **v1.18** | **April 7, 2026** | **LOCKED** | **Round 2-3 OS reconciliation alignment. 6 new params (P197-P202). P105 retired. 7 defaults updated. 11 section headers updated to current OS versions. P135 ownership corrected (Exit OS → CC OS). P08 description updated (E05 unconditionally true). Total: P1–P201 (P107 retired, P105 retired, P169 unused) + RC-01–RC-07 = 208 IDs.** |
+| v1.18 | April 7, 2026 | LOCKED | Round 2-3 OS reconciliation alignment. 6 new params (P197-P202). P105 retired. 7 defaults updated. 11 section headers updated to current OS versions. P135 ownership corrected (Exit OS → CC OS). P08 description updated (E05 unconditionally true). Total: P1–P201 (P107 retired, P105 retired, P169 unused) + RC-01–RC-07 = 208 IDs. |
+| v1.19 | April 7, 2026 | LOCKED | P202 (PA_RECONCILIATION_SCHEDULE) registered for Payment OS daily reconciliation. P199 collision resolved — P199 is DA_OVERRIDE_WATCHDOG_EXPIRY (D&A OS). P158 deprecated (settlement reserve mode removed in v3.0 per-event credit model). P192 description corrected (removed INITIATED state reference). Total: P1–P202 (P107 retired, P105 retired, P158 deprecated, P169 unused) + RC-01–RC-07 = 209 IDs. |
+| **v1.20** | **April 7, 2026** | **LOCKED** | **S1-PA-27 fix: P202 default corrected from "Daily (00:00 UTC)" to "Daily (02:00 IST / 20:30 UTC previous day)" per Payment OS v3.3 INV-PAY-01. No parameter additions/removals. Total unchanged: 209 IDs.** |
+| **v1.21** | **April 7, 2026** | **LOCKED** | **S2 audit remediation.** (1) P203 registered: EX_R1_WORKFLOW_EVASION_GRACE_HRS (Exit OS, 72h grace window for workflow evasion R1 pattern). (2) P100 default corrected: 2 → 3 per SR OS v1.4. (3) §6 header updated to D&A OS v1.8. Total: P1–P203 (P107 retired, P105 retired, P158 deprecated, P169 unused) + RC-01–RC-07 = 210 IDs. |
 
 ---
 
-*End of SPR Consolidated v1.18 — LOCKED — April 7, 2026*
+*End of SPR Consolidated v1.21 — LOCKED — April 7, 2026*

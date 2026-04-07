@@ -282,6 +282,8 @@ All parameters must be registered in SPR before backend service build begins. No
 | **P_SR_ESCALATION_WINDOW** | escalation_handoff_window | Time after FIRST_RESPONSE_MISSED before auto-reassignment or platform takeover | Operational | 48 hours **(B-SR-4)** |
 | **P_SR_MAX_HANDOFF_COUNT** | max_auto_reassignment_attempts | Maximum auto-reassignment attempts before platform takeover is mandatory | Operational | 2 |
 
+**Note on OS-local parameter keys:** The parameter keys used in this table (e.g., `classification_timeout`, `resolution_sla_window_standard`) are OS-local shorthand. The canonical SPR-registered IDs are P89-P100, P153-P157, P173. Code and cross-OS references must use SPR canonical P-numbers.
+
 **Note on P91/P92:** Resolution SLA window differs by primary class. SERVICE_ISSUE and SYSTEM_ANOMALY share the same window. INSTALLATION_DEFECT has a longer window reflecting physical site visit scheduling. Both are Calibration-tier.
 
 **Note on P94:** Dedup applies only to identical primary_class + secondary_subtype + connection_id. Different primary_class or different secondary_subtype on the same connection always creates a new record — preserving complaint intensity signal. "Slow internet" and "intermittent drops" on the same connection are two separate complaints.

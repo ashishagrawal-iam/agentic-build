@@ -1,0 +1,2260 @@
+# PRD YAML — Compensation Service
+# Generated from: Compensation_OS_v2_3_LOCKED.md
+# Date: 2026-04-07
+#
+# Excluded (irrelevant to WIOM):
+#   - multi_tenancy
+#   - internationalisation (INR only)
+#   - compliance_gdpr_pci
+
+# =============================================================================
+# 1. Header
+# =============================================================================
+service_id: compensation-service
+version: "1.0"
+owner: compensation-team
+status: approved
+os_ref: Compensation_OS_v2_3_LOCKED.md
+consistency_requirement: strong
+mode: calibration
+mode_exit_conditions:
+  - "Minimum 6 evaluation cycles completed (OSTF §5.1 High-Centrality Exception)"
+  - "Quality OS has entered Autonomous Mode"
+
+# =============================================================================
+# 2. Interfaces
+# =============================================================================
+interfaces:
+  - type: REST
+    spec_ref: /compensation-svc.yaml
+    format: OpenAPI 3.1
+    note: "compliant_bonus_ceiling query, CSP economic dashboard data, rate card reads"
+  - type: CEF_EVENTS
+    format: CEF v2.0 routed
+    note: "Consumes recharge/quality/enforcement/custody/exit/CI events; emits credit, entitlement, settlement, posture, intervention events"
+
+# =============================================================================
+# 3. Dependencies
+# =============================================================================
+dependencies:
+  # --- Upstream event producers ---
+  - service: recharge-validator
+    type: event-consumer
+    direction: upstream
+    events:
+      - RECHARGE_CONFIRMED
+      - RECHARGE_REVERSED
+    criticality: critical
+    timing: "Per recharge event (real-time)"
+    note: "Sole source of valid 30-day ISP recharge events. CSP recharge only — never CUSTOMER_RECHARGE_ events (INV-CS-12)."
+
+  - service: quality-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - EVALUATION_CYCLE_CLOSED
+    criticality: critical
+    os_ref: Quality_OS_v1_12_LOCKED.md
+    timing: "Per evaluation window (P01)"
+    note: "Provides composite SLA state, Service Stability domain state, Internet Quality metrics for bonus tier. QUAL_STATE_INSUFFICIENT_DATA excluded from bonus eligibility — uses last evaluated state."
+
+  - service: enforcement-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - ENFORCE_TRIGGER_RESTRICTION
+      - ENFORCE_TRIGGER_RESTRICTION_LIFTED
+      - ENFORCE_TRIGGER_FPV
+      - ENFORCE_TRIGGER_FPV_CLEARED
+      - ENFORCE_TRIGGER_SUSPENSION
+      - ENFORCE_TRIGGER_REINSTATEMENT
+      - ENFORCE_TRIGGER_TERMINATION
+      - ENFORCEMENT_POSTURE_UPDATED
+      - ES_HEALTHY_CYCLE_CONFIRMED
+    criticality: critical
+    os_ref: Enforcement_FPV_OS_v1_9_LOCKED.md
+    timing: "Per event (immediate for integrity; delayed by P15 for performance). ES_HEALTHY_CYCLE_CONFIRMED per evaluation cycle."
+    note: "Posture-dependent economics require ES_HEALTHY_CYCLE_CONFIRMED. Base payout is exempt (unconditional)."
+
+  - service: asset-custody-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - CUSTODY_IDLE_STATUS_UPDATED
+    criticality: high
+    timing: "Daily (idle counter). Per event (custody substate changes)."
+    note: "Provides NetBox idle-days counter and custody substates for carry fee computation. Also deposit instrument balance view for FPV instrument selection."
+
+  - service: exit-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - EXIT_TRIGGER_SETTLEMENT
+    criticality: critical
+    os_ref: Exit_OS_v1_10_LOCKED.md
+    timing: "Per event (terminal)"
+    note: "B1 not viable or B2 immediate exit trigger. Triggers COMP_STATE_SETTLED."
+
+  - service: ci-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - CI_SUPPORT_DISBURSEMENT_APPROVED
+    criticality: medium
+    os_ref: CI_OS_v1_6_LOCKED.md
+    timing: "Per event"
+    note: "Intervention support disbursement. Cap: amount <= P103 x compliant_bonus_ceiling."
+
+  - service: rate-card-governance
+    type: config-consumer
+    direction: upstream
+    criticality: critical
+    timing: "Per version change"
+    note: "Provides C01, C03-x, C04 values. Version-controlled. Forward-effective only."
+
+  # --- Downstream event consumers ---
+  - service: payment-settlement-service
+    type: event-producer
+    direction: downstream
+    events:
+      - COMP_CONNECTION_CREDIT_ISSUED
+      - COMP_POSTURE_CHANGED
+      - COMP_INTERVENTION_SUPPORT_CREATED
+    criticality: critical
+    os_ref: Payment_Settlement_OS_v3_2_LOCKED.md
+    timing: "Per event (immediate for base credit), per cycle (monthly for bonus credit)"
+    note: "PS is required consumer for all three events. Per-event credit delivery — no batch."
+
+  - service: projection-layer
+    type: event-producer
+    direction: downstream
+    events:
+      - COMP_ENTITLEMENT_UPDATED
+      - COMP_SETTLEMENT_STATUS_UPDATED
+      - COMP_CONNECTION_CREDIT_ISSUED
+      - COMP_POSTURE_CHANGED
+    criticality: medium
+    timing: "Per event / per cycle"
+    note: "RMS projections for CSP dashboard. CS is sole canonical emitter (INV-COMP-12)."
+
+  # --- Infrastructure ---
+  - service: postgresql
+    type: datastore
+    direction: downstream
+    data:
+      - csp_compensation_state
+      - entitlement_ledger
+      - bonus_evaluation_records
+      - carry_fee_ledger
+      - fpv_hold_records
+      - correction_balance_tracker
+      - rate_card_versions
+      - processed_events
+      - compensation_audit_log
+    criticality: critical
+    timing: "Every transaction"
+
+  - service: aws-eventbridge
+    type: scheduler
+    direction: downstream
+    criticality: high
+    timing: "Monthly bonus evaluation at C02 cycle close"
+    note: "Triggers bonus computation at end of evaluation window"
+
+  - service: aws-parameter-store
+    type: secrets-provider
+    direction: upstream
+    criticality: high
+    timing: "On startup and secret rotation"
+
+  - service: csp-auth-service
+    type: auth-provider
+    direction: upstream
+    criticality: critical
+    timing: "Every ingress and read request"
+    note: "JWT validation for CSP App requests. RBAC via Permit.io SDK."
+
+  - service: registry-service
+    type: config-consumer
+    direction: upstream
+    criticality: high
+    timing: "On startup and parameter refresh"
+    note: "Provides C01-C09 parameter values, rate card active version, bonus tier thresholds"
+
+# =============================================================================
+# 4. State Machines
+# =============================================================================
+state_machines:
+  # --- Economic posture state machine ---
+  - entity: csp_compensation_state.posture
+    owner: compensation-service
+    write_authority: exclusive
+    consistency: strong
+    initial_state: COMP_STATE_FULL
+    terminal_states:
+      - COMP_STATE_SETTLED
+    states:
+      - id: COMP_STATE_FULL
+        terminal: false
+        severity: 0
+        description: "Full Entitlement. Base payout per recharge. Bonus eligibility active (subject to SLA gate). No holds, no freezes. Default state."
+      - id: COMP_STATE_BONUS_SUSPENDED
+        terminal: false
+        severity: 1
+        description: "Bonus Suspended. Base payout continues. Bonus eligibility paused. Carry fee and other computations unaffected."
+      - id: COMP_STATE_FINANCIAL_HOLD
+        terminal: false
+        severity: 2
+        description: "Financial Hold. Base payout continues. Bonus suspended implicitly. Wallet balance held per FPV damage classification."
+      - id: COMP_STATE_PAYOUT_FROZEN
+        terminal: false
+        severity: 3
+        description: "Payout Frozen. All entitlement computation continues (records generated) but payouts frozen. No withdrawal possible."
+      - id: COMP_STATE_SETTLED
+        terminal: true
+        severity: 4
+        description: "Terminal. Exit settlement snapshot computed. Entitlement ledger closed. Irreversible."
+    transitions:
+      # Performance track
+      - from: COMP_STATE_FULL
+        to: COMP_STATE_BONUS_SUSPENDED
+        trigger: "ENFORCE_TRIGGER_RESTRICTION"
+        guard: "ES_HEALTHY_CYCLE_CONFIRMED for current cycle (INV-CS-13)"
+        actor: system
+        reversible: true
+        note: "Pause bonus eligibility. Base payout continues."
+      - from: COMP_STATE_BONUS_SUSPENDED
+        to: COMP_STATE_FULL
+        trigger: "ENFORCE_TRIGGER_RESTRICTION_LIFTED"
+        guard: "No other active triggers at higher severity"
+        actor: system
+        reversible: true
+        note: "Resume bonus eligibility. Full entitlement restored."
+
+      # Integrity track — FPV
+      - from: COMP_STATE_FULL
+        to: COMP_STATE_FINANCIAL_HOLD
+        trigger: "ENFORCE_TRIGGER_FPV"
+        guard: "ES_HEALTHY_CYCLE_CONFIRMED (INV-CS-13)"
+        actor: system
+        reversible: true
+        note: "Compute hold amount per recovery_source. Bonus suspended implicitly."
+      - from: COMP_STATE_BONUS_SUSPENDED
+        to: COMP_STATE_FINANCIAL_HOLD
+        trigger: "ENFORCE_TRIGGER_FPV"
+        guard: "ES_HEALTHY_CYCLE_CONFIRMED"
+        actor: system
+        reversible: true
+        note: "Compute hold. Bonus already suspended. Hold applies additionally."
+      - from: COMP_STATE_FINANCIAL_HOLD
+        to: COMP_STATE_FULL
+        trigger: "ENFORCE_TRIGGER_FPV_CLEARED"
+        guard: "No active restriction trigger"
+        actor: system
+        reversible: false
+        note: "Release hold. No deduction. Revert to FULL if no restriction."
+      - from: COMP_STATE_FINANCIAL_HOLD
+        to: COMP_STATE_BONUS_SUSPENDED
+        trigger: "ENFORCE_TRIGGER_FPV_CLEARED"
+        guard: "Active restriction trigger still present"
+        actor: system
+        reversible: false
+        note: "Release hold. Revert to BONUS_SUSPENDED (restriction still active)."
+
+      # Integrity track — Suspension
+      - from: COMP_STATE_FULL
+        to: COMP_STATE_PAYOUT_FROZEN
+        trigger: "ENFORCE_TRIGGER_SUSPENSION"
+        guard: "ES_HEALTHY_CYCLE_CONFIRMED"
+        actor: system
+        reversible: true
+        note: "Freeze all payouts. Entitlement computation continues."
+      - from: COMP_STATE_BONUS_SUSPENDED
+        to: COMP_STATE_PAYOUT_FROZEN
+        trigger: "ENFORCE_TRIGGER_SUSPENSION"
+        guard: "ES_HEALTHY_CYCLE_CONFIRMED"
+        actor: system
+        reversible: true
+        note: "Freeze all payouts. Supersedes bonus suspension."
+      - from: COMP_STATE_FINANCIAL_HOLD
+        to: COMP_STATE_PAYOUT_FROZEN
+        trigger: "ENFORCE_TRIGGER_SUSPENSION"
+        guard: "ES_HEALTHY_CYCLE_CONFIRMED"
+        actor: system
+        reversible: true
+        note: "Freeze all payouts. Hold remains. Supersedes hold-only state."
+      - from: COMP_STATE_PAYOUT_FROZEN
+        to: COMP_STATE_FULL
+        trigger: "ENFORCE_TRIGGER_REINSTATEMENT"
+        guard: "No other active triggers"
+        actor: system
+        reversible: false
+        note: "Unfreeze. Apply confirmed deductions. Revert to highest remaining trigger state."
+      - from: COMP_STATE_PAYOUT_FROZEN
+        to: COMP_STATE_BONUS_SUSPENDED
+        trigger: "ENFORCE_TRIGGER_REINSTATEMENT"
+        guard: "Active restriction trigger still present, no FPV"
+        actor: system
+        reversible: false
+      - from: COMP_STATE_PAYOUT_FROZEN
+        to: COMP_STATE_FINANCIAL_HOLD
+        trigger: "ENFORCE_TRIGGER_REINSTATEMENT"
+        guard: "Active FPV trigger still present"
+        actor: system
+        reversible: false
+
+      # Terminal — Exit
+      - from: COMP_STATE_FULL
+        to: COMP_STATE_SETTLED
+        trigger: "Exit OS trigger (B1/B2) OR ENFORCE_TRIGGER_TERMINATION"
+        guard: "None"
+        actor: system
+        reversible: false
+        note: "Compute exit settlement snapshot. Close entitlement ledger. Irreversible."
+      - from: COMP_STATE_BONUS_SUSPENDED
+        to: COMP_STATE_SETTLED
+        trigger: "Exit OS trigger (B1/B2) OR ENFORCE_TRIGGER_TERMINATION"
+        guard: "None"
+        actor: system
+        reversible: false
+      - from: COMP_STATE_FINANCIAL_HOLD
+        to: COMP_STATE_SETTLED
+        trigger: "Exit OS trigger (B1/B2) OR ENFORCE_TRIGGER_TERMINATION"
+        guard: "None"
+        actor: system
+        reversible: false
+      - from: COMP_STATE_PAYOUT_FROZEN
+        to: COMP_STATE_SETTLED
+        trigger: "Exit OS trigger (B1/B2) OR ENFORCE_TRIGGER_TERMINATION"
+        guard: "None"
+        actor: system
+        reversible: false
+
+    revert_logic: "When a higher-severity trigger lifts, revert to highest REMAINING active trigger state, not FULL. Severity order: FULL(0) < BONUS_SUSPENDED(1) < FINANCIAL_HOLD(2) < PAYOUT_FROZEN(3) < SETTLED(4)."
+    precedence_rule: "PAYOUT_FROZEN supersedes FINANCIAL_HOLD supersedes BONUS_SUSPENDED. Only most severe posture is active. No redundant consequence application (INV-COMP-06)."
+    invariant_ref:
+      - INV-COMP-01
+      - INV-COMP-05
+      - INV-COMP-06
+      - INV-COMP-07
+      - INV-COMP-09
+      - INV-CS-13
+
+# =============================================================================
+# 5. Parameters
+# =============================================================================
+parameters:
+  - id: C01
+    name: Base Payout Rate
+    type: int
+    unit: paise
+    source: rate-card
+    wave_1_value: 30000
+    note: "Fixed amount per valid 30-day ISP recharge event. Equal across all CSPs. INV-COMP-08."
+  - id: C02
+    name: Bonus Evaluation Window
+    type: string
+    wave_1_value: "MONTHLY"
+    note: "Calendar month. Recharge events within this window counted for bonus."
+  - id: C03-GOOD
+    name: "Bonus Rate — Good Tier"
+    type: int
+    unit: paise
+    source: rate-card
+    wave_1_value: null
+    note: "Per-recharge bonus for Good quality band. Pending calibration."
+  - id: C03-VG
+    name: "Bonus Rate — Very Good Tier"
+    type: int
+    unit: paise
+    source: rate-card
+    wave_1_value: null
+    note: "Per-recharge bonus for Very Good band."
+  - id: C03-EXC
+    name: "Bonus Rate — Excellent Tier"
+    type: int
+    unit: paise
+    source: rate-card
+    wave_1_value: null
+    note: "Per-recharge bonus for Excellent band."
+  - id: C04
+    name: Carry Fee Rate
+    type: int
+    unit: paise
+    source: rate-card
+    wave_1_value: null
+    note: "Daily debit per idle NetBox exceeding C05 threshold."
+  - id: C05
+    name: Carry Fee Idle Threshold
+    type: int
+    unit: days
+    wave_1_value: 15
+    note: "Days before carry fee accrual starts."
+  - id: C06
+    name: "SBP — Stability Band Parameter"
+    type: string
+    wave_1_value: "WIDE"
+    note: "Dispersion width between bonus tier thresholds. Version-controlled. Changes require rate card version increment."
+  - id: C07
+    name: Rate Card Version
+    type: string
+    wave_1_value: "v1.0"
+    note: "Active rate card version. Forward-effective only."
+  - id: C08
+    name: Retrieval Window Cap
+    type: int
+    unit: days
+    wave_1_value: null
+    note: "Max days RETRIEVAL_PENDING clock pause before carry fee resumes."
+  - id: C09
+    name: POSTURE_UNVERIFIED Timeout
+    type: int
+    unit: cycles
+    wave_1_value: 2
+    note: "Max cycles POSTURE_UNVERIFIED may persist before ops escalation."
+
+# =============================================================================
+# 6. Computation Rules
+# =============================================================================
+computation_rules:
+  base_payout:
+    formula: "C01 per valid 30-day ISP recharge event"
+    trigger: "RECHARGE_CONFIRMED from RECHARGE_VALIDATOR"
+    sla_dependency: none
+    enforcement_dependency: "None for computation. Payout execution may be frozen but entitlement is still recorded (INV-COMP-07)."
+    rate_card_dependency: "C01 from active rate card version at time of event"
+    csp_variation: "None. All CSPs earn identical base per recharge (INV-COMP-08)."
+    invariants: [INV-COMP-01, INV-COMP-02, INV-COMP-08]
+
+  bonus:
+    formula: "(Count of valid recharge events in C02 window) × (Tier bonus rate C03-x)"
+    evaluation_window: "C02 (monthly, calendar month)"
+    bonus_base: "Count of valid ISP recharge events in window. NOT customer-paid activity."
+    eligibility_gate:
+      type: binary
+      evaluated_at: "Window close (end of C02)"
+      conditions:
+        - "Quality composite state = COMPLIANT"
+        - "Service Stability domain = COMPLIANT"
+      failure: "No bonus for this window. No partial eligibility."
+    tier_determination:
+      source: "Internet Quality metrics (% Uptime, Speed/Latency compliance band)"
+      evaluated_at: "Window close"
+      tiers:
+        - id: GOOD
+          condition: "Meets minimum compliant quality band"
+          rate_param: C03-GOOD
+        - id: VERY_GOOD
+          condition: "Above defined quality band"
+          rate_param: C03-VG
+        - id: EXCELLENT
+          condition: "Top defined quality band"
+          rate_param: C03-EXC
+    enforcement_dependency: "COMP_STATE_BONUS_SUSPENDED or higher at window close → no bonus. If lifted before close, eligible."
+    first_month_rule: "Eligibility begins after first full C02 window. No partial-first-month bonus."
+    telemetry_failure_rule: "Defaults to last confirmed tier. No downgrade during blind period. No upgrade. No retroactive reclassification."
+    invariants: [INV-COMP-04, INV-COMP-05]
+
+  carry_fee:
+    formula: "C04 per day per idle NetBox, after C05 idle threshold"
+    trigger: "Asset Custody OS idle-days counter > C05"
+    accrual_start: "Day C05 + 1 after NetBox becomes idle"
+    accrual_end: "NetBox deployed, returned to Wiom, or CSP exits"
+    retrieval_pending_rule: "Counter pauses during RETRIEVAL_PENDING. Capped at C08 days. After cap, carry fee resumes."
+    unit_conversion: "ACS emits units, not paise. CS converts using rate card."
+    invariants: [INV-COMP-03]
+
+  fpv_financial_impact:
+    trigger: "ENFORCE_TRIGGER_FPV with fpv_type, recovery_source, severity, estimated_amount"
+    instrument_selection:
+      - condition: "recovery_source = NETBOX_DEPOSIT (DEVICE_DAMAGE only)"
+        target: "NetBox security deposit. Overflow to wallet (INV-COMP-11)."
+      - condition: "recovery_source = WALLET (DISINTERMEDIATION, FRAUD, SAFETY, DATA_MISUSE)"
+        target: "Wallet balance"
+    hold_amount: "estimated_amount from trigger payload"
+    resolution:
+      confirmed: "Deduct confirmed amount from held instrument. Release remaining hold."
+      cleared: "Release entire hold. No deduction."
+    invariants: [INV-COMP-03, INV-COMP-11]
+
+  exit_settlement:
+    trigger: "Exit OS trigger (B1/B2) OR ENFORCE_TRIGGER_TERMINATION"
+    snapshot_contents:
+      - "Earned unpaid base payout"
+      - "Earned unpaid bonus (pro-rata: recharge count × last confirmed tier rate)"
+      - "Carry fee netting"
+      - "FPV hold resolution"
+      - "Pending correction deduction (CO-J3: correction_balance deducted from settlement net)"
+    pro_rata_tier: "Last confirmed tier = tier at most recent completed evaluation cycle prior to exit. Not recomputed at exit."
+    correction_deduction: "If settlement net insufficient for outstanding correction_balance → POST_EXIT_RECOVERABLE_DUE"
+    output: "Final COMP_CONNECTION_CREDIT_ISSUED for any remaining uncredited entitlement before ledger close."
+    ledger_closure: "Entitlement ledger closed. State = COMP_STATE_SETTLED (irreversible, INV-COMP-09)."
+
+  intervention_support:
+    trigger: "CI_SUPPORT_DISBURSEMENT_APPROVED from CIS"
+    cap_rule: "amount <= P103 × compliant_bonus_ceiling"
+    compliant_bonus_ceiling_formula: "stock_count × base_rate + max_excellence_bonus"
+    bonus_eligibility_effect: none
+    delivery: "Immediate. COMP_INTERVENTION_SUPPORT_CREATED emitted."
+    idempotency_key: intervention_id
+
+  correction_carry_forward:
+    rule: "CO-J2: If correction amount (negative PROGRAM_CREDIT) exceeds current cycle credit, residual carries forward."
+    tracking: "correction_balance per csp_id. Running balance. No maximum carry duration."
+    netting: "Each cycle, CS checks correction_balance before emitting credits. If < 0, available credits reduced by outstanding correction first."
+    zeroed_when: "Fully netted"
+
+# =============================================================================
+# 7. Failure Modes
+# =============================================================================
+failure_modes:
+  - id: FM-CS-01
+    failure: "Recharge event processing failure — RECHARGE_CONFIRMED cannot be processed"
+    response: "Buffer event. Retry with backoff. No credit emitted until processed. INV-CS-07."
+    severity: high
+  - id: FM-CS-02
+    failure: "Enforcement health not confirmed — ES_HEALTHY_CYCLE_CONFIRMED absent for current cycle"
+    response: "Flag POSTURE_UNVERIFIED. Base payout continues unconditionally. Bonus uses last verified posture (provisional). If exceeds C09 cycles, escalate to ops. INV-CS-13."
+    severity: medium
+  - id: FM-CS-03
+    failure: "Rate card version transition mid-cycle"
+    response: "Events before effective date retain prior rate. Events after use new rate. No retroactive recomputation. INV-COMP-02."
+    severity: low
+  - id: FM-CS-04
+    failure: "Quality OS telemetry failure — no SLA data for evaluation window"
+    response: "Bonus tier defaults to last confirmed tier. No downgrade during blind period. No upgrade. No retroactive reclassification."
+    severity: medium
+  - id: FM-CS-05
+    failure: "Duplicate RECHARGE_CONFIRMED event"
+    response: "Deduplicate using recharge_event_ref. No duplicate credit emitted. INV-CS-08."
+    severity: low
+  - id: FM-CS-06
+    failure: "Correction exceeds current cycle credit"
+    response: "Residual carries forward via correction_balance (CO-J2). No forced correction beyond available credit."
+    severity: low
+  - id: FM-CS-07
+    failure: "FPV hold with insufficient deposit instrument"
+    response: "Deterministic overflow: NETBOX_DEPOSIT first, WALLET for remainder. INV-COMP-11."
+    severity: medium
+
+# =============================================================================
+# 8. Rollback
+# =============================================================================
+rollback:
+  strategy: forward-correction
+  schema_migration: backward-compatible
+  rollback_trigger: "Entitlement computation error or posture desync"
+  rollback_steps:
+    - "No entitlement record is ever reversed (INV-COMP-02)"
+    - "Corrections emitted as separate negative COMP_CONNECTION_CREDIT_ISSUED (credit_type = PROGRAM_CREDIT, program_ref = CORRECTION, amount < 0)"
+    - "correction_ref references original credit event being corrected"
+    - "Forward-effective only — no historical recomputation"
+  data_migration:
+    approach: flyway-versioned
+
+# =============================================================================
+# 9. Data Retention
+# =============================================================================
+data_retention:
+  - entity: csp_compensation_state
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: false
+    reason: "Active posture lifecycle. INV-COMP-06, INV-COMP-09."
+  - entity: entitlement_ledger
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Immutable audit trail. INV-COMP-02 (no retroactive changes). INV-COMP-03 (no discretionary mutation)."
+  - entity: bonus_evaluation_records
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Audit trail for bonus computation. INV-COMP-04 (binary eligibility)."
+  - entity: carry_fee_ledger
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Carry fee audit trail. INV-COMP-03."
+  - entity: fpv_hold_records
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "FPV hold/deduction audit trail."
+  - entity: correction_balance_tracker
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: false
+    reason: "Running correction balance per csp_id. CO-J2."
+  - entity: rate_card_versions
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Rate card version history. INV-COMP-02."
+  - entity: processed_events
+    retention_days: 365
+    archive_strategy: null
+    immutable: true
+    reason: "Idempotency deduplication window. INV-CS-08."
+  - entity: compensation_audit_log
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Full audit trail per INV-COMP-03."
+
+# =============================================================================
+# 10. Flows
+# =============================================================================
+flows:
+  # --- Base payout credit flow ---
+  - id: process_recharge_credit
+    title: "Process RECHARGE_CONFIRMED → Base Payout Credit"
+    owner: compensation-service
+    trigger: "RECHARGE_CONFIRMED event received from RECHARGE_VALIDATOR"
+    sla_ms: 500
+    steps:
+      - id: start_recharge
+        label: "Receive RECHARGE_CONFIRMED"
+        type: start
+        owner: compensation-service
+        timeout_ms: 50
+        next: check_idempotency_recharge
+      - id: check_idempotency_recharge
+        label: "Check processed_events for duplicate (recharge_event_ref). INV-CS-08."
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_recharge
+          - condition: new
+            to: validate_recharge_source
+      - id: validate_recharge_source
+        label: "Validate event is from RECHARGE_VALIDATOR (not CUSTOMER_RECHARGE_). INV-CS-12."
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: valid
+            to: check_posture_settled
+          - condition: invalid_source
+            to: end_error_invalid_source
+      - id: check_posture_settled
+        label: "If posture = COMP_STATE_SETTLED, reject. INV-COMP-09."
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: settled
+            to: end_error_settled
+          - condition: active
+            to: check_correction_balance
+      - id: check_correction_balance
+        label: "Check correction_balance for csp_id. If < 0, reduce available credit by outstanding correction (CO-J2)."
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: compute_base_payout
+      - id: compute_base_payout
+        label: "Compute base payout: C01 from active rate card. Record in entitlement ledger. Tag with rate_card_version."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next: generate_credit_sequence
+      - id: generate_credit_sequence
+        label: "Generate globally monotonic credit_sequence per csp_id"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: emit_credit_issued
+      - id: emit_credit_issued
+        label: "Emit COMP_CONNECTION_CREDIT_ISSUED (credit_type = CONNECTION_ENTITLEMENT, amount = net after correction netting). INV-CS-07."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: compensation-credit-emit-dlq
+        next: record_processed_recharge
+      - id: record_processed_recharge
+        label: "Write processed_events + audit log"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_recharge_success
+      - id: end_recharge_success
+        label: "Base payout credit emitted"
+        type: end_success
+        owner: compensation-service
+      - id: end_duplicate_recharge
+        label: "Duplicate recharge_event_ref discarded"
+        type: end_success
+        owner: compensation-service
+      - id: end_error_invalid_source
+        label: "Invalid recharge source rejected. INV-CS-12."
+        type: end_error
+        owner: compensation-service
+      - id: end_error_settled
+        label: "CSP in SETTLED state. No further entitlement. INV-COMP-09."
+        type: end_error
+        owner: compensation-service
+
+  # --- Recharge reversal flow ---
+  - id: process_recharge_reversal
+    title: "Process RECHARGE_REVERSED → Correction"
+    owner: compensation-service
+    trigger: "RECHARGE_REVERSED event received"
+    sla_ms: 500
+    steps:
+      - id: start_reversal
+        label: "Receive RECHARGE_REVERSED"
+        type: start
+        owner: compensation-service
+        timeout_ms: 50
+        next: check_idempotency_reversal
+      - id: check_idempotency_reversal
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_reversal
+          - condition: new
+            to: compute_correction
+      - id: compute_correction
+        label: "Compute negative correction amount. Record in entitlement ledger with original event reference."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next: emit_correction_credit
+      - id: emit_correction_credit
+        label: "Emit COMP_CONNECTION_CREDIT_ISSUED (credit_type = PROGRAM_CREDIT, program_ref = CORRECTION, amount < 0, correction_ref = original). CO-J1."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: compensation-correction-dlq
+        next: update_correction_balance
+      - id: update_correction_balance
+        label: "If correction exceeds available credit, carry forward to correction_balance. CO-J2."
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: record_processed_reversal
+      - id: record_processed_reversal
+        label: "Write processed_events + audit log"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_reversal_success
+      - id: end_reversal_success
+        label: "Reversal correction processed"
+        type: end_success
+        owner: compensation-service
+      - id: end_duplicate_reversal
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: compensation-service
+
+  # --- Bonus evaluation flow ---
+  - id: process_bonus_evaluation
+    title: "Monthly Bonus Evaluation at C02 Window Close"
+    owner: compensation-service
+    trigger: "EVALUATION_CYCLE_CLOSED from Quality OS at C02 window close"
+    sla_ms: 30000
+    steps:
+      - id: start_bonus
+        label: "C02 evaluation window closed. Receive EVALUATION_CYCLE_CLOSED."
+        type: start
+        owner: compensation-service
+        timeout_ms: 100
+        next: check_es_health
+      - id: check_es_health
+        label: "Check ES_HEALTHY_CYCLE_CONFIRMED for current cycle. INV-CS-13."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next:
+          - condition: healthy
+            to: evaluate_eligibility
+          - condition: unhealthy
+            to: flag_posture_unverified
+      - id: flag_posture_unverified
+        label: "Flag cycle as POSTURE_UNVERIFIED. Use last verified posture for bonus (provisional). Check C09 timeout."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next: evaluate_eligibility
+      - id: evaluate_eligibility
+        label: "Check: Quality composite = COMPLIANT AND Service Stability = COMPLIANT. QUAL_STATE_INSUFFICIENT_DATA → use last evaluated state."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        next:
+          - condition: eligible
+            to: check_posture_for_bonus
+          - condition: not_eligible
+            to: record_no_bonus
+      - id: check_posture_for_bonus
+        label: "Check posture at window close. BONUS_SUSPENDED or higher → no bonus."
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: full
+            to: determine_tier
+          - condition: suspended_or_higher
+            to: record_no_bonus
+      - id: determine_tier
+        label: "Determine bonus tier from Internet Quality metrics (Uptime, Speed/Latency). Apply SBP (C06) band thresholds."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        next: compute_bonus
+      - id: compute_bonus
+        label: "Bonus = recharge_count_in_window × C03-x (tier rate). Record in entitlement ledger."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        next: emit_bonus_credit
+      - id: emit_bonus_credit
+        label: "Emit COMP_CONNECTION_CREDIT_ISSUED (credit_type = BONUS_CREDIT, program_ref = bonus rule). INV-CS-07."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: compensation-bonus-dlq
+        next: emit_entitlement_updated
+      - id: emit_entitlement_updated
+        label: "Emit COMP_ENTITLEMENT_UPDATED (period summary for projection). Emit COMP_SETTLEMENT_STATUS_UPDATED."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        next: record_processed_bonus
+      - id: record_no_bonus
+        label: "Record zero bonus for this window. Emit COMP_ENTITLEMENT_UPDATED with bonus_tier = NONE."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        next: record_processed_bonus
+      - id: record_processed_bonus
+        label: "Write processed_events + audit log"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_bonus_success
+      - id: end_bonus_success
+        label: "Bonus evaluation complete"
+        type: end_success
+        owner: compensation-service
+
+  # --- Enforcement posture change flow ---
+  - id: process_enforcement_trigger
+    title: "Process Enforcement Trigger → Posture Change"
+    owner: compensation-service
+    trigger: "ENFORCE_TRIGGER_* event received from Enforcement OS"
+    sla_ms: 500
+    steps:
+      - id: start_enforcement
+        label: "Receive enforcement trigger event"
+        type: start
+        owner: compensation-service
+        timeout_ms: 50
+        next: check_idempotency_enforcement
+      - id: check_idempotency_enforcement
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_enforcement
+          - condition: new
+            to: check_settled_state
+      - id: check_settled_state
+        label: "If posture = COMP_STATE_SETTLED, reject. Terminal state."
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: settled
+            to: end_error_settled_enforcement
+          - condition: active
+            to: resolve_new_posture
+      - id: resolve_new_posture
+        label: "Determine new posture from trigger type + active triggers. Apply severity ordering. Revert logic: highest remaining active trigger."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next:
+          - condition: posture_changed
+            to: apply_posture_change
+          - condition: no_change
+            to: record_audit_only
+      - id: apply_posture_change
+        label: "Update posture state. For FPV: compute hold amount per recovery_source. For suspension: freeze payouts."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        next: emit_posture_changed
+      - id: emit_posture_changed
+        label: "Emit COMP_POSTURE_CHANGED (previous_posture, new_posture, trigger_event_ref). Validate: previous != new, valid enums, trigger_event_ref present."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: compensation-posture-dlq
+        next: record_processed_enforcement
+      - id: record_audit_only
+        label: "Record enforcement event in audit log (no posture change)"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: record_processed_enforcement
+      - id: record_processed_enforcement
+        label: "Write processed_events + audit log"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_enforcement_success
+      - id: end_enforcement_success
+        label: "Enforcement trigger processed"
+        type: end_success
+        owner: compensation-service
+      - id: end_duplicate_enforcement
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: compensation-service
+      - id: end_error_settled_enforcement
+        label: "CSP in SETTLED state. Trigger recorded for audit only."
+        type: end_error
+        owner: compensation-service
+
+  # --- Carry fee flow ---
+  - id: process_carry_fee
+    title: "Process Idle NetBox → Carry Fee Computation"
+    owner: compensation-service
+    trigger: "CUSTODY_IDLE_STATUS_UPDATED from Asset Custody OS (daily)"
+    sla_ms: 500
+    steps:
+      - id: start_carry_fee
+        label: "Receive idle status update"
+        type: start
+        owner: compensation-service
+        timeout_ms: 50
+        next: check_idempotency_carry_fee
+      - id: check_idempotency_carry_fee
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_carry_fee
+          - condition: new
+            to: check_idle_threshold
+      - id: check_idle_threshold
+        label: "Check idle_days > C05. Check RETRIEVAL_PENDING pause (capped at C08)."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next:
+          - condition: below_threshold
+            to: end_no_carry_fee
+          - condition: above_threshold
+            to: compute_carry_fee
+      - id: compute_carry_fee
+        label: "Compute: C04 × accrual_days. Record in carry_fee_ledger and entitlement_ledger."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next: record_processed_carry_fee
+      - id: record_processed_carry_fee
+        label: "Write processed_events + audit log"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_carry_fee_success
+      - id: end_carry_fee_success
+        label: "Carry fee computed and recorded"
+        type: end_success
+        owner: compensation-service
+      - id: end_duplicate_carry_fee
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: compensation-service
+      - id: end_no_carry_fee
+        label: "Below idle threshold — no carry fee"
+        type: end_success
+        owner: compensation-service
+
+  # --- Exit settlement flow ---
+  - id: process_exit_settlement
+    title: "Process Exit Trigger → Settlement Snapshot"
+    owner: compensation-service
+    trigger: "Exit OS trigger (B1/B2) OR ENFORCE_TRIGGER_TERMINATION"
+    sla_ms: 10000
+    steps:
+      - id: start_exit
+        label: "Receive exit/termination trigger"
+        type: start
+        owner: compensation-service
+        timeout_ms: 50
+        next: check_idempotency_exit
+      - id: check_idempotency_exit
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_exit
+          - condition: new
+            to: compute_settlement_snapshot
+      - id: compute_settlement_snapshot
+        label: "Compute: earned unpaid base + pro-rata bonus (recharge count × last confirmed tier) + carry fee netting + FPV hold resolution + pending correction_balance deduction (CO-J3)."
+        type: process
+        owner: compensation-service
+        timeout_ms: 5000
+        next: emit_final_credits
+      - id: emit_final_credits
+        label: "Emit final COMP_CONNECTION_CREDIT_ISSUED for any remaining uncredited entitlement. If correction_balance exceeds settlement net → flag POST_EXIT_RECOVERABLE_DUE."
+        type: process
+        owner: compensation-service
+        timeout_ms: 2000
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: compensation-exit-dlq
+        next: close_ledger
+      - id: close_ledger
+        label: "Close entitlement ledger. Set posture = COMP_STATE_SETTLED. Emit COMP_POSTURE_CHANGED."
+        type: process
+        owner: compensation-service
+        timeout_ms: 500
+        next: record_processed_exit
+      - id: record_processed_exit
+        label: "Write processed_events + audit log"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_exit_success
+      - id: end_exit_success
+        label: "Exit settlement complete. Ledger closed."
+        type: end_success
+        owner: compensation-service
+      - id: end_duplicate_exit
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: compensation-service
+
+  # --- Intervention support flow ---
+  - id: process_intervention_support
+    title: "Process CI_SUPPORT_DISBURSEMENT_APPROVED"
+    owner: compensation-service
+    trigger: "CI_SUPPORT_DISBURSEMENT_APPROVED from CI OS"
+    sla_ms: 500
+    steps:
+      - id: start_intervention
+        label: "Receive CI_SUPPORT_DISBURSEMENT_APPROVED"
+        type: start
+        owner: compensation-service
+        timeout_ms: 50
+        next: check_idempotency_intervention
+      - id: check_idempotency_intervention
+        label: "Check processed_events for duplicate (intervention_id)"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_intervention
+          - condition: new
+            to: validate_intervention
+      - id: validate_intervention
+        label: "Validate support_type = INTERVENTION_SUPPORT. Validate amount <= P103 × compliant_bonus_ceiling."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next:
+          - condition: valid
+            to: create_disbursement
+          - condition: invalid
+            to: end_error_intervention
+      - id: create_disbursement
+        label: "Create INTERVENTION_SUPPORT disbursement record. Emit COMP_INTERVENTION_SUPPORT_CREATED."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: compensation-intervention-dlq
+        next: record_processed_intervention
+      - id: record_processed_intervention
+        label: "Write processed_events + audit log"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_intervention_success
+      - id: end_intervention_success
+        label: "Intervention support disbursement created"
+        type: end_success
+        owner: compensation-service
+      - id: end_duplicate_intervention
+        label: "Duplicate intervention_id discarded"
+        type: end_success
+        owner: compensation-service
+      - id: end_error_intervention
+        label: "Validation failed — invalid support type or cap exceeded"
+        type: end_error
+        owner: compensation-service
+
+  # --- Rate card transition flow ---
+  - id: process_rate_card_transition
+    title: "Process Rate Card Version Change"
+    owner: compensation-service
+    trigger: "Rate card version increment"
+    sla_ms: 1000
+    steps:
+      - id: start_rate_card
+        label: "Receive rate card version change notification"
+        type: start
+        owner: compensation-service
+        timeout_ms: 50
+        next: validate_rate_card
+      - id: validate_rate_card
+        label: "Validate new rate card values (C01, C03-x, C04). Validate effective_date is future."
+        type: process
+        owner: compensation-service
+        timeout_ms: 100
+        next: activate_rate_card
+      - id: activate_rate_card
+        label: "Store new rate card version. Set as active from effective_date. Forward-effective only (INV-COMP-02)."
+        type: process
+        owner: compensation-service
+        timeout_ms: 200
+        next: record_processed_rate_card
+      - id: record_processed_rate_card
+        label: "Write audit log with old and new rate card values"
+        type: process
+        owner: compensation-service
+        timeout_ms: 50
+        next: end_rate_card_success
+      - id: end_rate_card_success
+        label: "Rate card activated"
+        type: end_success
+        owner: compensation-service
+
+# =============================================================================
+# 11. Events
+# =============================================================================
+events:
+  # --- CONSUMED EVENTS ---
+  - id: RECHARGE_CONFIRMED
+    direction: consumed
+    version: "1"
+    emitted_by: recharge-validator
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: recharge_event_ref
+    state_mutation: "Compute base payout (C01). Record in entitlement ledger. Emit COMP_CONNECTION_CREDIT_ISSUED."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP who underwrote the recharge" }
+      connection_id: { type: uuid, required: true, note: "Connection on which recharge occurred" }
+      recharge_event_ref: { type: string, required: true, note: "Unique recharge event identifier. Idempotency key for INV-CS-08." }
+      recharge_amount: { type: int, required: true, note: "Recharge amount in paise" }
+      recharge_plan_days: { type: int, required: true, note: "Recharge plan duration (30 days)" }
+      confirmed_at: { type: timestamp, required: true, note: "Timestamp of recharge confirmation" }
+
+  - id: RECHARGE_REVERSED
+    direction: consumed
+    version: "1"
+    emitted_by: recharge-validator
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Reverse base payout for specific event. Emit correction via COMP_CONNECTION_CREDIT_ISSUED (amount < 0)."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose recharge was reversed" }
+      connection_id: { type: uuid, required: true, note: "Connection on which reversal occurred" }
+      original_recharge_event_ref: { type: string, required: true, note: "References the original RECHARGE_CONFIRMED" }
+      reversed_at: { type: timestamp, required: true, note: "Timestamp of reversal" }
+
+  - id: EVALUATION_CYCLE_CLOSED
+    direction: consumed
+    version: "1"
+    emitted_by: quality-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Triggers bonus evaluation for the C02 window."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose evaluation cycle closed" }
+      cycle_id: { type: string, required: true, note: "Evaluation cycle identifier" }
+      composite_state: { type: enum, required: true, values: [COMPLIANT, AT_RISK, NON_COMPLIANT, RECOVERY, INSUFFICIENT_DATA], note: "Quality composite state at cycle close" }
+      service_stability_state: { type: enum, required: true, values: [COMPLIANT, NON_COMPLIANT], note: "Service Stability domain state" }
+      internet_quality_metrics: { type: object, required: true, note: "% Uptime, Speed/Latency compliance for tier determination" }
+      cycle_start: { type: timestamp, required: true, note: "Start of evaluation window" }
+      cycle_end: { type: timestamp, required: true, note: "End of evaluation window" }
+
+  - id: ENFORCE_TRIGGER_RESTRICTION
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Posture → COMP_STATE_BONUS_SUSPENDED (or stays at higher severity). Pause bonus eligibility."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP being restricted" }
+      trigger_event_ref: { type: uuid, required: true, note: "Enforcement event that caused restriction" }
+      triggered_at: { type: timestamp, required: true, note: "Timestamp of trigger" }
+
+  - id: ENFORCE_TRIGGER_RESTRICTION_LIFTED
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Remove restriction. Revert to highest remaining active trigger state."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose restriction lifted" }
+      trigger_event_ref: { type: uuid, required: true, note: "Original restriction trigger being lifted" }
+      lifted_at: { type: timestamp, required: true, note: "Timestamp of lift" }
+
+  - id: ENFORCE_TRIGGER_FPV
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Posture → COMP_STATE_FINANCIAL_HOLD (or stays at higher severity). Compute hold amount."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP flagged" }
+      fpv_type: { type: enum, required: true, values: [DEVICE_DAMAGE, DISINTERMEDIATION, FRAUD, SAFETY, DATA_MISUSE], note: "Type of FPV" }
+      recovery_source: { type: enum, required: true, values: [NETBOX_DEPOSIT, WALLET], note: "Instrument selection" }
+      severity: { type: enum, required: true, values: [LOW, MEDIUM, HIGH, CRITICAL], note: "FPV severity" }
+      estimated_amount: { type: int, required: true, note: "Hold amount in paise" }
+      triggered_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: ENFORCE_TRIGGER_FPV_CLEARED
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Release all holds for this FPV. Revert to underlying performance state."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP cleared" }
+      original_fpv_trigger_ref: { type: uuid, required: true, note: "Original FPV trigger being cleared" }
+      cleared_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: ENFORCE_TRIGGER_SUSPENSION
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Posture → COMP_STATE_PAYOUT_FROZEN. Freeze all payouts."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP suspended" }
+      trigger_event_ref: { type: uuid, required: true, note: "Enforcement trigger" }
+      triggered_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: ENFORCE_TRIGGER_REINSTATEMENT
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Unfreeze payouts. Apply confirmed deductions. Revert to highest remaining active trigger state."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP reinstated" }
+      confirmed_deductions: { type: array, required: false, note: "Confirmed FPV deductions to apply" }
+      trigger_event_ref: { type: uuid, required: true, note: "Original suspension trigger" }
+      reinstated_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: ENFORCE_TRIGGER_TERMINATION
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Posture → COMP_STATE_SETTLED. Compute exit settlement. Close ledger."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP terminated" }
+      trigger_event_ref: { type: uuid, required: true, note: "Enforcement trigger" }
+      terminated_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: ES_HEALTHY_CYCLE_CONFIRMED
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: cycle_id
+    idempotency_key: event_id
+    state_mutation: "Confirms Enforcement posture is verified for this cycle. Clears POSTURE_UNVERIFIED flag."
+    schema_fields:
+      cycle_id: { type: string, required: true, note: "Evaluation cycle confirmed healthy" }
+      confirmed_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: ENFORCEMENT_POSTURE_UPDATED
+    direction: consumed
+    version: "1"
+    emitted_by: enforcement-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Current posture truth after ES health restores. Consumed per §3 resolution path."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose posture is updated" }
+      current_posture: { type: string, required: true, note: "Verified posture state" }
+      updated_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: CUSTODY_IDLE_STATUS_UPDATED
+    direction: consumed
+    version: "1"
+    emitted_by: asset-custody-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Carry fee computation if idle_days > C05."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP with idle devices" }
+      netbox_id: { type: uuid, required: true, note: "Idle NetBox" }
+      idle_days: { type: int, required: true, note: "Days idle" }
+      custody_substate: { type: enum, required: true, values: [IDLE_AVAILABLE, RETRIEVAL_PENDING, RETURNED], note: "Custody substate" }
+      updated_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  - id: CI_SUPPORT_DISBURSEMENT_APPROVED
+    direction: consumed
+    version: "1"
+    emitted_by: ci-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: intervention_id
+    state_mutation: "Create INTERVENTION_SUPPORT disbursement. Emit COMP_INTERVENTION_SUPPORT_CREATED."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP receiving intervention support" }
+      intervention_id: { type: uuid, required: true, note: "Unique intervention identifier. Idempotency key." }
+      support_type: { type: enum, required: true, values: [INTERVENTION_SUPPORT], note: "Type of support" }
+      support_amount: { type: int, required: true, note: "Amount in paise" }
+      approved_at: { type: timestamp, required: true, note: "Timestamp" }
+
+  # --- EMITTED EVENTS ---
+  - id: COMP_CONNECTION_CREDIT_ISSUED
+    direction: emitted
+    version: "3"
+    entity: entitlement_ledger
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [payment-settlement-service, projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP receiving the credit" }
+      credit_type: { type: enum, required: true, values: [CONNECTION_ENTITLEMENT, BONUS_CREDIT, PROGRAM_CREDIT, CAPABILITY_RESET_SUPPORT], note: "Type of credit" }
+      amount: { type: int, required: true, note: "Signed amount in paise. Positive = credit, negative = correction/debit. Must be non-zero. CO-J1." }
+      connection_id: { type: uuid, required: false, note: "Required when credit_type = CONNECTION_ENTITLEMENT" }
+      recharge_event_ref: { type: string, required: false, note: "Required when credit_type = CONNECTION_ENTITLEMENT. Idempotency key." }
+      program_ref: { type: string, required: false, note: "Required when credit_type = BONUS_CREDIT or PROGRAM_CREDIT" }
+      earning_period_id: { type: string, required: true, note: "Earning period (e.g., 2026-04)" }
+      credit_sequence: { type: int, required: true, note: "Globally monotonically increasing per csp_id. Not scoped to earning_period_id." }
+      correction_ref: { type: string, required: false, note: "Required when amount < 0. Forbidden when amount > 0. CO-J1." }
+      issued_at: { type: timestamp, required: true, note: "Timestamp of credit issuance" }
+    validation_rules:
+      - "amount must be non-zero (positive = credit, negative = correction/debit)"
+      - "correction_ref required when amount < 0, forbidden when amount > 0"
+      - "connection_id required when credit_type = CONNECTION_ENTITLEMENT, forbidden otherwise"
+      - "program_ref required when credit_type = BONUS_CREDIT or PROGRAM_CREDIT"
+      - "credit_sequence globally monotonically increasing per csp_id"
+
+  - id: COMP_POSTURE_CHANGED
+    direction: emitted
+    version: "1"
+    entity: csp_compensation_state
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [payment-settlement-service, projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose posture changed" }
+      previous_posture: { type: enum, required: true, values: [COMP_STATE_FULL, COMP_STATE_BONUS_SUSPENDED, COMP_STATE_FINANCIAL_HOLD, COMP_STATE_PAYOUT_FROZEN, COMP_STATE_SETTLED], note: "Posture before change" }
+      new_posture: { type: enum, required: true, values: [COMP_STATE_FULL, COMP_STATE_BONUS_SUSPENDED, COMP_STATE_FINANCIAL_HOLD, COMP_STATE_PAYOUT_FROZEN, COMP_STATE_SETTLED], note: "Posture after change" }
+      trigger_event_ref: { type: uuid, required: true, note: "Enforcement or Exit trigger that caused the change" }
+      changed_at: { type: timestamp, required: true, note: "Timestamp of posture change" }
+    validation_rules:
+      - "previous_posture != new_posture — no-op changes must not be emitted"
+      - "trigger_event_ref must exist — every posture change references a trigger"
+
+  - id: COMP_ENTITLEMENT_UPDATED
+    direction: emitted
+    version: "2"
+    entity: entitlement_ledger
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose entitlement changed" }
+      earning_period_id: { type: string, required: true, note: "Period identifier (e.g., 2026-02)" }
+      earning_period_start: { type: timestamp, required: true, note: "Start of earning period" }
+      earning_period_end: { type: timestamp, required: true, note: "End of earning period" }
+      base_payout_amount: { type: int, required: true, note: "Authoritative earned base payout for period (paise)" }
+      bonus_tier: { type: enum, required: true, values: [NONE, GOOD, VERY_GOOD, EXCELLENT], note: "Current bonus tier outcome" }
+      entitlement_status: { type: enum, required: true, values: [PROVISIONAL, FINAL], note: "PROVISIONAL = in-period; FINAL = window-close" }
+      computed_at: { type: timestamp, required: true, note: "When CS computed this entitlement" }
+      reason_code: { type: string, required: false, note: "RESTRICTION_LIFTED, WINDOW_CLOSE, RATE_CARD_UPDATE, etc." }
+      rate_card_version: { type: string, required: true, note: "Rate card version used" }
+    suppression_r1: "base_payout_amount formula, rate card logic, tier progression rules, bonus band thresholds SUPPRESSED for R1. R1 sees: earning_period_id, bonus_tier, entitlement_status only."
+
+  - id: COMP_SETTLEMENT_STATUS_UPDATED
+    direction: emitted
+    version: "1"
+    entity: entitlement_ledger
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose settlement state changed" }
+      earning_period_id: { type: string, required: true, note: "Links to COMP_ENTITLEMENT_UPDATED" }
+      settlement_status: { type: enum, required: true, values: [PENDING, IN_PROGRESS, SETTLED, FROZEN, FAILED], note: "Current settlement state" }
+      settlement_reference_id: { type: string, required: false, note: "Payment obligation reference" }
+      status_changed_at: { type: timestamp, required: true, note: "Timestamp" }
+      failure_reason_code: { type: string, required: false, note: "Present only when status = FAILED" }
+
+  - id: COMP_INTERVENTION_SUPPORT_CREATED
+    direction: emitted
+    version: "1"
+    entity: entitlement_ledger
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [payment-settlement-service, projection-layer]
+    schema_fields:
+      intervention_id: { type: uuid, required: true, note: "Unique intervention identifier" }
+      csp_id: { type: uuid, required: true, note: "CSP receiving support" }
+      amount: { type: int, required: true, note: "Disbursement amount in paise" }
+      type: { type: enum, required: true, values: [INTERVENTION_SUPPORT], note: "Support type" }
+      created_at: { type: timestamp, required: true, note: "Timestamp" }
+
+# =============================================================================
+# 12. Idempotency
+# =============================================================================
+idempotency:
+  - operation: handle_recharge_confirmed
+    key_field: recharge_event_ref
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+    invariant_ref: INV-CS-08
+
+  - operation: handle_recharge_reversed
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_evaluation_cycle_closed
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforce_trigger_restriction
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforce_trigger_restriction_lifted
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforce_trigger_fpv
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforce_trigger_fpv_cleared
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforce_trigger_suspension
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforce_trigger_reinstatement
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforce_trigger_termination
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_es_healthy_cycle_confirmed
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_enforcement_posture_updated
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_custody_idle_status_updated
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_ci_support_disbursement_approved
+    key_field: intervention_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+# =============================================================================
+# 13. Concurrency
+# =============================================================================
+concurrency:
+  - entity: csp_compensation_state
+    strategy: optimistic-locking
+    version_field: version
+    conflict_resolution: retry-with-backoff
+    max_concurrent_writers: 1
+    retry:
+      max_attempts: 3
+      backoff_base_ms: 50
+      backoff_max_ms: 500
+      exception: ObjectOptimisticLockingFailureException
+
+  - entity: entitlement_ledger
+    strategy: append-only
+    conflict_resolution: none
+    max_concurrent_writers: 1
+
+  - entity: bonus_evaluation_records
+    strategy: append-only
+    conflict_resolution: none
+    max_concurrent_writers: 1
+
+  - entity: carry_fee_ledger
+    strategy: append-only
+    conflict_resolution: none
+    max_concurrent_writers: 1
+
+  - entity: fpv_hold_records
+    strategy: optimistic-locking
+    version_field: version
+    conflict_resolution: retry-with-backoff
+    max_concurrent_writers: 1
+    retry:
+      max_attempts: 3
+      backoff_base_ms: 50
+      backoff_max_ms: 500
+      exception: ObjectOptimisticLockingFailureException
+
+  - entity: correction_balance_tracker
+    strategy: optimistic-locking
+    version_field: version
+    conflict_resolution: retry-with-backoff
+    max_concurrent_writers: 1
+    retry:
+      max_attempts: 3
+      backoff_base_ms: 50
+      backoff_max_ms: 500
+      exception: ObjectOptimisticLockingFailureException
+
+# =============================================================================
+# 14. Security
+# =============================================================================
+security:
+  authentication:
+    - interface: "/events/**"
+      mechanism: CEF routed dispatch
+      required_headers: [Authorization, X-Correlation-Id, X-Causation-Event-Id, X-Source-Service, X-Schema-Version]
+      validation: dispatch-token from registry-service
+    - interface: "/api/**"
+      mechanism: JWT
+      issuer: csp-auth-service
+    - interface: "/public/health"
+      mechanism: none
+  authorization:
+    model: RBAC via Permit.io (csp-auth-service SDK)
+    write_authority: compensation-service (exclusive)
+    roles:
+      - CSP_OWNER
+      - CSP_OPERATOR
+      - ADMIN
+  secrets:
+    manager: AWS Parameter Store
+    rotation_days: 90
+    secrets_list:
+      - database-credentials
+      - service-auth-token
+
+# =============================================================================
+# 15. Observability
+# =============================================================================
+observability:
+  metrics:
+    - name: cs_base_payout_credit_total
+      type: counter
+      labels: [csp_id]
+      description: "Total base payout credits emitted"
+    - name: cs_bonus_credit_total
+      type: counter
+      labels: [csp_id, tier]
+      description: "Total bonus credits emitted by tier"
+    - name: cs_correction_total
+      type: counter
+      labels: [csp_id, reason]
+      description: "Total corrections emitted (negative credits)"
+    - name: cs_posture_change_total
+      type: counter
+      labels: [from_posture, to_posture]
+      description: "Posture state transitions"
+    - name: cs_carry_fee_total
+      type: counter
+      labels: [csp_id]
+      description: "Total carry fee computations"
+    - name: cs_fpv_hold_total
+      type: counter
+      labels: [fpv_type, recovery_source]
+      description: "FPV holds applied"
+    - name: cs_posture_unverified_total
+      type: counter
+      labels: []
+      description: "Cycles flagged POSTURE_UNVERIFIED"
+    - name: cs_event_processing_duration_ms
+      type: histogram
+      labels: [event_type]
+      description: "Event processing latency"
+    - name: cs_correction_balance
+      type: gauge
+      labels: [csp_id]
+      description: "Outstanding correction balance per CSP"
+    - name: cs_bonus_eligibility_rate
+      type: gauge
+      labels: []
+      description: "% of CSPs eligible for bonus at last window close"
+  traces:
+    - name: cs_recharge_credit_flow
+      span_events: [receive, idempotency_check, correction_check, compute, emit, commit]
+    - name: cs_bonus_evaluation_flow
+      span_events: [receive, es_health_check, eligibility_eval, tier_determine, compute, emit, commit]
+    - name: cs_enforcement_trigger_flow
+      span_events: [receive, resolve_posture, apply_change, emit_posture, commit]
+    - name: cs_exit_settlement_flow
+      span_events: [receive, snapshot_compute, emit_final_credits, close_ledger]
+  alerts:
+    - name: cs_posture_unverified_timeout
+      condition: "cs_posture_unverified_total increases AND cycle_count > C09"
+      severity: high
+      action: "Escalate to ops for manual posture verification. FM-CS-02."
+    - name: cs_credit_emit_failure
+      condition: "cs_event_processing_duration_ms{event_type=RECHARGE_CONFIRMED} p99 > 1000"
+      severity: high
+      action: "Investigate credit emission pipeline"
+    - name: cs_correction_balance_high
+      condition: "cs_correction_balance > threshold"
+      severity: medium
+      action: "Investigate persistent uncorrected balance"
+
+# =============================================================================
+# 16. Degraded Mode
+# =============================================================================
+degraded_mode:
+  - dependency: recharge-validator
+    criticality: critical
+    fallback: buffer-events
+    behaviour_when_down: >
+      Recharge events buffered. No base payout credits emitted until
+      recharge-validator recovers. Bonus evaluation delayed if spanning
+      buffer period. No stale credit emission.
+
+  - dependency: quality-service
+    criticality: critical
+    fallback: cached-state
+    behaviour_when_down: >
+      Bonus tier determination uses last confirmed tier (telemetry failure rule).
+      No downgrade, no upgrade during blind period. No retroactive
+      reclassification after recovery.
+
+  - dependency: enforcement-service
+    criticality: critical
+    fallback: stale-posture
+    behaviour_when_down: >
+      ES_HEALTHY_CYCLE_CONFIRMED absent. Flag POSTURE_UNVERIFIED.
+      Base payout continues unconditionally. Bonus uses last verified
+      posture (provisional). Escalate if exceeds C09 cycles.
+
+  - dependency: asset-custody-service
+    criticality: high
+    fallback: buffer-events
+    behaviour_when_down: >
+      Idle status updates buffered. Carry fee computation delayed.
+      No incorrect carry fee accrual. Resume on recovery.
+
+  - dependency: postgresql
+    criticality: critical
+    fallback: none
+    behaviour_when_down: >
+      Service unavailable. All operations fail. No fallback for
+      financial ledger system. Events buffered at bus layer.
+
+  - dependency: csp-auth-service
+    criticality: critical
+    fallback: fail-closed
+    behaviour_when_down: >
+      All ingress endpoints return 503. Event handlers continue
+      (service-to-service auth via CEF headers). Read endpoints return 503.
+
+  - dependency: registry-service
+    criticality: high
+    fallback: cached-config
+    behaviour_when_down: >
+      Use cached parameter values (C01-C09, rate card). Log stale-config
+      warning. Continue with last-known-good values.
+
+# =============================================================================
+# 17. Capacity
+# =============================================================================
+capacity:
+  expected_rps:
+    baseline: 100
+    peak: 500
+    peak_window: "Recharge bursts during evening hours (18:00-22:00 IST)"
+  scaling:
+    strategy: horizontal
+    min_replicas: 2
+    max_replicas: 8
+  db_connection_pool:
+    min: 5
+    max: 30
+  resource_limits:
+    cpu: "1"
+    memory: 1Gi
+    cpu_request: 250m
+    memory_request: 512Mi
+
+# =============================================================================
+# 18. Non-Functional Requirements
+# =============================================================================
+non_functional:
+  latency:
+    - operation: recharge_credit_processing
+      p99_ms: 500
+      note: "Per-event credit delivery. INV-CS-07."
+    - operation: bonus_evaluation
+      p99_ms: 30000
+      note: "Per-CSP bonus computation at window close"
+    - operation: posture_change
+      p99_ms: 500
+      note: "Enforcement trigger → posture change + emit"
+    - operation: read_endpoints
+      p99_ms: 100
+  availability:
+    target_pct: 99.9
+  throughput:
+    max_recharge_credits_per_second: 500
+    max_enforcement_triggers_per_second: 50
+  data_durability:
+    strategy: "PostgreSQL WAL streaming + daily snapshots"
+    rpo_minutes: 5
+
+# =============================================================================
+# 19. Data Model
+# =============================================================================
+data_model:
+  entities:
+    # --- CSP compensation state ---
+    - name: csp_compensation_state
+      owner: compensation-service
+      write_authority: exclusive
+      table: csp_compensation_state
+      primary_key: csp_id
+      primary_key_type: uuid
+      invariants: [INV-COMP-01, INV-COMP-06, INV-COMP-07, INV-COMP-09, INV-CS-13]
+      append_only: false
+      fields:
+        - { name: csp_id, type: uuid, nullable: false, note: "Primary key. One posture per CSP." }
+        - { name: posture, type: varchar, nullable: false, default: "COMP_STATE_FULL", enum: [COMP_STATE_FULL, COMP_STATE_BONUS_SUSPENDED, COMP_STATE_FINANCIAL_HOLD, COMP_STATE_PAYOUT_FROZEN, COMP_STATE_SETTLED], note: "Current economic posture" }
+        - { name: active_triggers, type: jsonb, nullable: false, default: "[]", note: "Array of active enforcement trigger refs with severity for revert logic" }
+        - { name: posture_verification_status, type: varchar, nullable: false, default: "VERIFIED", enum: [VERIFIED, UNVERIFIED], note: "POSTURE_UNVERIFIED flag per §3" }
+        - { name: unverified_cycle_count, type: int, nullable: false, default: 0, note: "Consecutive unverified cycles. Escalate at C09." }
+        - { name: last_verified_posture, type: varchar, nullable: true, note: "Last verified posture for POSTURE_UNVERIFIED bonus fallback" }
+        - { name: bonus_tier, type: varchar, nullable: true, enum: [NONE, GOOD, VERY_GOOD, EXCELLENT], note: "Last confirmed bonus tier" }
+        - { name: current_earning_period_id, type: varchar, nullable: true, note: "Active earning period (e.g., 2026-04)" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: version, type: bigint, nullable: false, default: 1, note: "Optimistic locking" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Last mutation" }
+      indexes:
+        - { columns: [posture], unique: false, note: "Filter by posture state" }
+
+    # --- Entitlement ledger ---
+    - name: entitlement_ledger
+      owner: compensation-service
+      write_authority: exclusive
+      table: entitlement_ledger
+      primary_key: entry_id
+      primary_key_type: uuid
+      invariants: [INV-COMP-02, INV-COMP-03, INV-COMP-08, INV-CS-07]
+      append_only: true
+      fields:
+        - { name: entry_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "Owning CSP" }
+        - { name: entry_type, type: varchar, nullable: false, enum: [BASE_PAYOUT, BONUS_CREDIT, CARRY_FEE, FPV_HOLD, FPV_DEDUCTION, FPV_RELEASE, RECHARGE_REVERSAL, INTERVENTION_SUPPORT, EXIT_SETTLEMENT], note: "Entitlement entry type" }
+        - { name: amount, type: bigint, nullable: false, note: "Signed amount in paise. Positive = credit, negative = debit." }
+        - { name: earning_period_id, type: varchar, nullable: false, note: "Earning period this entry belongs to" }
+        - { name: rate_card_version, type: varchar, nullable: false, note: "Rate card version used for computation" }
+        - { name: source_event_id, type: uuid, nullable: false, note: "Triggering event ID. INV-COMP-03." }
+        - { name: source_event_type, type: varchar, nullable: false, note: "Triggering event type" }
+        - { name: entry_sequence, type: bigint, nullable: false, note: "Monotonically increasing per csp_id" }
+        - { name: credit_sequence, type: bigint, nullable: true, note: "Maps to COMP_CONNECTION_CREDIT_ISSUED credit_sequence. Null for non-credit entries." }
+        - { name: correction_ref, type: bigint, nullable: true, note: "References entry_sequence of corrected entry" }
+        - { name: metadata, type: jsonb, nullable: true, note: "Additional context (connection_id, netbox_id, fpv_type, etc.)" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Immutable timestamp" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [csp_id, entry_sequence], unique: true, note: "Ordered replay per csp_id" }
+        - { columns: [csp_id, earning_period_id], unique: false, note: "Period-scoped queries" }
+        - { columns: [source_event_id], unique: false, note: "Event traceability" }
+
+    # --- Bonus evaluation records ---
+    - name: bonus_evaluation_records
+      owner: compensation-service
+      write_authority: exclusive
+      table: bonus_evaluation_records
+      primary_key: evaluation_id
+      primary_key_type: uuid
+      invariants: [INV-COMP-04]
+      append_only: true
+      fields:
+        - { name: evaluation_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "CSP evaluated" }
+        - { name: earning_period_id, type: varchar, nullable: false, note: "Evaluation window" }
+        - { name: recharge_count, type: int, nullable: false, note: "Valid recharge events in window" }
+        - { name: quality_composite_state, type: varchar, nullable: false, enum: [COMPLIANT, AT_RISK, NON_COMPLIANT, RECOVERY, INSUFFICIENT_DATA], note: "Quality state at window close" }
+        - { name: service_stability_state, type: varchar, nullable: false, enum: [COMPLIANT, NON_COMPLIANT], note: "Service Stability at close" }
+        - { name: posture_at_close, type: varchar, nullable: false, note: "Compensation posture at window close" }
+        - { name: eligible, type: boolean, nullable: false, note: "Bonus eligibility (binary). INV-COMP-04." }
+        - { name: tier, type: varchar, nullable: true, enum: [NONE, GOOD, VERY_GOOD, EXCELLENT], note: "Determined tier. Null if not eligible." }
+        - { name: bonus_amount, type: bigint, nullable: false, default: 0, note: "Computed bonus in paise" }
+        - { name: rate_card_version, type: varchar, nullable: false, note: "Rate card used" }
+        - { name: posture_verification_status, type: varchar, nullable: false, enum: [VERIFIED, UNVERIFIED], note: "Whether posture was verified for this cycle" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Evaluation timestamp" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at" }
+      indexes:
+        - { columns: [csp_id, earning_period_id], unique: true, note: "One evaluation per CSP per period" }
+
+    # --- Carry fee ledger ---
+    - name: carry_fee_ledger
+      owner: compensation-service
+      write_authority: exclusive
+      table: carry_fee_ledger
+      primary_key: carry_fee_entry_id
+      primary_key_type: uuid
+      invariants: [INV-COMP-03]
+      append_only: true
+      fields:
+        - { name: carry_fee_entry_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "CSP charged" }
+        - { name: netbox_id, type: uuid, nullable: false, note: "Idle NetBox" }
+        - { name: idle_days, type: int, nullable: false, note: "Total idle days at computation" }
+        - { name: accrual_days, type: int, nullable: false, note: "Days accrued above C05 threshold" }
+        - { name: daily_rate, type: int, nullable: false, note: "C04 value in paise at time of computation" }
+        - { name: total_amount, type: bigint, nullable: false, note: "Total carry fee in paise" }
+        - { name: rate_card_version, type: varchar, nullable: false, note: "Rate card used" }
+        - { name: source_event_id, type: uuid, nullable: false, note: "Triggering idle status event" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Computation timestamp" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at" }
+      indexes:
+        - { columns: [csp_id, created_at], unique: false, note: "Carry fee history per CSP" }
+        - { columns: [netbox_id], unique: false, note: "Per-device carry fee history" }
+
+    # --- FPV hold records ---
+    - name: fpv_hold_records
+      owner: compensation-service
+      write_authority: exclusive
+      table: fpv_hold_records
+      primary_key: hold_id
+      primary_key_type: uuid
+      invariants: [INV-COMP-11]
+      append_only: false
+      fields:
+        - { name: hold_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "CSP held" }
+        - { name: fpv_type, type: varchar, nullable: false, enum: [DEVICE_DAMAGE, DISINTERMEDIATION, FRAUD, SAFETY, DATA_MISUSE], note: "FPV type" }
+        - { name: recovery_source, type: varchar, nullable: false, enum: [NETBOX_DEPOSIT, WALLET], note: "Selected instrument" }
+        - { name: estimated_amount, type: bigint, nullable: false, note: "Hold amount in paise" }
+        - { name: confirmed_amount, type: bigint, nullable: true, note: "Confirmed deduction after resolution. Null while pending." }
+        - { name: hold_state, type: varchar, nullable: false, enum: [ACTIVE, RESOLVED_DEDUCTED, RESOLVED_CLEARED], note: "Hold lifecycle state" }
+        - { name: overflow_to_wallet, type: bigint, nullable: false, default: 0, note: "Amount overflowed from deposit to wallet (INV-COMP-11)" }
+        - { name: trigger_event_ref, type: uuid, nullable: false, note: "ENFORCE_TRIGGER_FPV event ref" }
+        - { name: resolution_event_ref, type: uuid, nullable: true, note: "CLEARED or REINSTATEMENT event ref" }
+        - { name: version, type: bigint, nullable: false, default: 1, note: "Optimistic locking" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Hold creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Last state change" }
+      indexes:
+        - { columns: [csp_id, hold_state], unique: false, note: "Active holds per CSP" }
+
+    # --- Correction balance tracker ---
+    - name: correction_balance_tracker
+      owner: compensation-service
+      write_authority: exclusive
+      table: correction_balance_tracker
+      primary_key: csp_id
+      primary_key_type: uuid
+      invariants: []
+      append_only: false
+      fields:
+        - { name: csp_id, type: uuid, nullable: false, note: "Primary key. One record per CSP." }
+        - { name: correction_balance, type: bigint, nullable: false, default: 0, note: "Running correction balance. Negative = outstanding corrections. CO-J2." }
+        - { name: last_correction_ref, type: varchar, nullable: true, note: "Most recent correction event ref" }
+        - { name: version, type: bigint, nullable: false, default: 1, note: "Optimistic locking" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Last mutation" }
+
+    # --- Rate card versions ---
+    - name: rate_card_versions
+      owner: compensation-service
+      write_authority: exclusive
+      table: rate_card_versions
+      primary_key: rate_card_id
+      primary_key_type: uuid
+      invariants: [INV-COMP-02]
+      append_only: true
+      fields:
+        - { name: rate_card_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: version_label, type: varchar, nullable: false, note: "Version label (e.g., v1.0)" }
+        - { name: base_payout_rate, type: int, nullable: false, note: "C01 in paise" }
+        - { name: bonus_rate_good, type: int, nullable: true, note: "C03-GOOD in paise" }
+        - { name: bonus_rate_vg, type: int, nullable: true, note: "C03-VG in paise" }
+        - { name: bonus_rate_exc, type: int, nullable: true, note: "C03-EXC in paise" }
+        - { name: carry_fee_rate, type: int, nullable: true, note: "C04 in paise" }
+        - { name: effective_from, type: "timestamp with time zone", nullable: false, note: "Forward-effective date" }
+        - { name: is_active, type: boolean, nullable: false, default: false, note: "Currently active version" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at" }
+      indexes:
+        - { columns: [version_label], unique: true, note: "Unique version labels" }
+        - { columns: [is_active], unique: false, where: "is_active = true", note: "Quick active version lookup" }
+
+    # --- Processed events ---
+    - name: processed_events
+      owner: compensation-service
+      write_authority: exclusive
+      table: processed_events
+      primary_key: event_id
+      primary_key_type: composite
+      invariants: [INV-CS-08]
+      append_only: true
+      fields:
+        - { name: event_id, type: uuid, nullable: false, note: "Composite PK part 1" }
+        - { name: partition_key, type: varchar, nullable: false, note: "Composite PK part 2" }
+        - { name: processing_status, type: varchar, nullable: false, default: "PROCESSED", enum: [PROCESSED, DUPLICATE, FAILED], note: "Processing outcome" }
+        - { name: processed_at, type: "timestamp with time zone", nullable: false, note: "Processing timestamp" }
+        - { name: failure_context, type: jsonb, nullable: true, note: "Failure details when FAILED" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at" }
+      indexes:
+        - { columns: [event_id, partition_key], unique: true, note: "Composite primary key" }
+
+    # --- Audit log ---
+    - name: compensation_audit_log
+      owner: compensation-service
+      write_authority: exclusive
+      table: compensation_audit_log
+      primary_key: audit_id
+      primary_key_type: uuid
+      invariants: [INV-COMP-03]
+      append_only: true
+      fields:
+        - { name: audit_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "CSP context" }
+        - { name: table_name, type: varchar, nullable: false, note: "Source table" }
+        - { name: operation, type: varchar, nullable: false, enum: [INSERT, UPDATE], note: "Mutation type" }
+        - { name: old_row, type: jsonb, nullable: true, note: "Previous row" }
+        - { name: new_row, type: jsonb, nullable: true, note: "New row" }
+        - { name: changed_at, type: "timestamp with time zone", nullable: false, note: "Mutation timestamp" }
+        - { name: trigger_event_id, type: uuid, nullable: true, note: "Triggering event" }
+        - { name: trigger_event_type, type: varchar, nullable: true, note: "Triggering event type" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at" }
+      indexes:
+        - { columns: [csp_id, changed_at], unique: false, note: "Audit trail per CSP" }
+
+# =============================================================================
+# 20. Invariants (codegen enforcement)
+# =============================================================================
+invariants:
+  - id: INV-COMP-01
+    rule: "Base payout is unconditional. SLA state, Enforcement posture, bonus tier, and CSP conduct do not affect base payout computation."
+    enforcement: "Guard in recharge credit flow: no posture check before base computation."
+    test: "CSP in NON_COMPLIANT + ENF_RESTRICTED → valid recharge → assert base payout recorded."
+
+  - id: INV-COMP-02
+    rule: "No retroactive change. Entitlement records immutable. Rate card changes forward-effective only."
+    enforcement: "Append-only entitlement_ledger. Rate card effective_from must be future."
+    test: "Rate card version increment → events before effective date retain prior rate."
+
+  - id: INV-COMP-03
+    rule: "No discretionary deduction. All debits trigger-based and deterministic."
+    enforcement: "Every ledger entry requires source_event_id."
+    test: "Attempt manual deduction → assert system rejects."
+
+  - id: INV-COMP-04
+    rule: "Bonus eligibility is binary. COMPLIANT + Service Stability COMPLIANT = eligible. Else not."
+    enforcement: "Guard in bonus evaluation flow."
+    test: "composite = AT_RISK, Service Stability = COMPLIANT → assert no bonus."
+
+  - id: INV-COMP-05
+    rule: "No multi-lever stacking. Bonus pause is the only economic consequence of RESTRICTED state."
+    enforcement: "Enforcement trigger handler only modifies posture, not other economic levers."
+    test: "ENFORCE_TRIGGER_RESTRICTION → assert only bonus suspension applied."
+
+  - id: INV-COMP-06
+    rule: "Downstream precedence. PAYOUT_FROZEN > FINANCIAL_HOLD > BONUS_SUSPENDED."
+    enforcement: "Posture resolution uses severity ordering."
+    test: "BONUS_SUSPENDED + ENFORCE_TRIGGER_SUSPENSION → assert PAYOUT_FROZEN."
+
+  - id: INV-COMP-07
+    rule: "Entitlement computation continues during freeze."
+    enforcement: "Recharge credit flow does not check for PAYOUT_FROZEN before recording."
+    test: "CSP PAYOUT_FROZEN → valid recharge → assert entitlement record exists."
+
+  - id: INV-COMP-08
+    rule: "CSP parity. Identical inputs → identical entitlement."
+    enforcement: "No CSP-specific logic in computation paths."
+    test: "Two identical CSPs → assert identical entitlement records."
+
+  - id: INV-COMP-09
+    rule: "SETTLED is terminal and irreversible."
+    enforcement: "Guard in all flows: reject if posture = COMP_STATE_SETTLED."
+    test: "CSP SETTLED → valid recharge → assert rejected."
+
+  - id: INV-COMP-10
+    rule: "Compensation does not execute cash."
+    enforcement: "No payment API calls from compensation service."
+    test: "Verify no payment API calls."
+
+  - id: INV-COMP-11
+    rule: "FPV instrument overflow is deterministic. NETBOX_DEPOSIT first, WALLET for remainder."
+    enforcement: "FPV hold flow applies overflow rule."
+    test: "FPV DEVICE_DAMAGE with deposit < estimated → deposit claimed + wallet hold for remainder."
+
+  - id: INV-COMP-12
+    rule: "CS is sole canonical emitter of compensation-state events consumed by RMS."
+    enforcement: "No other service emits COMP_* events."
+    test: "RMS compensation projections consume only CS-emitted events."
+
+  - id: INV-CS-07
+    rule: "Every credit applied to CSP ledger must emit COMP_CONNECTION_CREDIT_ISSUED."
+    enforcement: "Credit flow always emits before commit."
+    test: "Apply credit → assert event emitted."
+
+  - id: INV-CS-08
+    rule: "recharge_event_ref is the idempotency key. No duplicate credit emission."
+    enforcement: "processed_events dedup on recharge_event_ref."
+    test: "Replay RECHARGE_CONFIRMED → assert no duplicate credit."
+
+  - id: INV-CS-12
+    rule: "CSP-Customer Recharge Separation. No consumption of CUSTOMER_RECHARGE_* events."
+    enforcement: "Event handler whitelist. No CUSTOMER_RECHARGE_ prefix in consumed events."
+    test: "Emit CUSTOMER_RECHARGE_CONFIRMED → assert CS does not process."
+
+  - id: INV-CS-13
+    rule: "Enforcement Health Prerequisite. Posture-dependent changes require ES_HEALTHY_CYCLE_CONFIRMED."
+    enforcement: "Bonus evaluation checks ES health before applying posture-dependent logic."
+    test: "ES_HEALTHY_CYCLE_CONFIRMED absent → posture-dependent changes not applied, base continues."
+
+  - id: INV-CS-14
+    rule: "Signed Amount Invariant. amount > 0 = credit, amount < 0 = correction, amount = 0 rejected."
+    enforcement: "Validation before emission."
+    test: "amount = 0 → rejected. amount < 0 without correction_ref → rejected. amount > 0 with correction_ref → rejected."
+
+# =============================================================================
+# 21. Testing
+# =============================================================================
+testing:
+  unit_tests:
+    guards:
+      - "Base payout unconditional regardless of posture (INV-COMP-01)"
+      - "Bonus eligibility binary gate: COMPLIANT + Service Stability COMPLIANT (INV-COMP-04)"
+      - "Posture severity ordering: FULL < BONUS_SUSPENDED < FINANCIAL_HOLD < PAYOUT_FROZEN < SETTLED (INV-COMP-06)"
+      - "Revert logic: highest remaining active trigger, not FULL"
+      - "FPV instrument overflow: deposit first, wallet remainder (INV-COMP-11)"
+      - "Signed amount validation: non-zero, correction_ref rules (INV-CS-14)"
+      - "credit_sequence globally monotonically increasing per csp_id"
+      - "SETTLED terminal guard: reject all events after SETTLED (INV-COMP-09)"
+      - "CSP-Customer recharge separation: CUSTOMER_RECHARGE_ events rejected (INV-CS-12)"
+      - "Rate card forward-effective only (INV-COMP-02)"
+      - "Correction carry-forward: correction_balance tracking (CO-J2)"
+    state_machine:
+      valid_transitions:
+        - { from: COMP_STATE_FULL, to: COMP_STATE_BONUS_SUSPENDED, trigger: "ENFORCE_TRIGGER_RESTRICTION" }
+        - { from: COMP_STATE_BONUS_SUSPENDED, to: COMP_STATE_FULL, trigger: "ENFORCE_TRIGGER_RESTRICTION_LIFTED" }
+        - { from: COMP_STATE_FULL, to: COMP_STATE_FINANCIAL_HOLD, trigger: "ENFORCE_TRIGGER_FPV" }
+        - { from: COMP_STATE_BONUS_SUSPENDED, to: COMP_STATE_FINANCIAL_HOLD, trigger: "ENFORCE_TRIGGER_FPV" }
+        - { from: COMP_STATE_FINANCIAL_HOLD, to: COMP_STATE_FULL, trigger: "ENFORCE_TRIGGER_FPV_CLEARED (no restriction)" }
+        - { from: COMP_STATE_FINANCIAL_HOLD, to: COMP_STATE_BONUS_SUSPENDED, trigger: "ENFORCE_TRIGGER_FPV_CLEARED (restriction active)" }
+        - { from: COMP_STATE_FULL, to: COMP_STATE_PAYOUT_FROZEN, trigger: "ENFORCE_TRIGGER_SUSPENSION" }
+        - { from: COMP_STATE_BONUS_SUSPENDED, to: COMP_STATE_PAYOUT_FROZEN, trigger: "ENFORCE_TRIGGER_SUSPENSION" }
+        - { from: COMP_STATE_FINANCIAL_HOLD, to: COMP_STATE_PAYOUT_FROZEN, trigger: "ENFORCE_TRIGGER_SUSPENSION" }
+        - { from: COMP_STATE_PAYOUT_FROZEN, to: COMP_STATE_FULL, trigger: "ENFORCE_TRIGGER_REINSTATEMENT (no other triggers)" }
+        - { from: COMP_STATE_PAYOUT_FROZEN, to: COMP_STATE_BONUS_SUSPENDED, trigger: "ENFORCE_TRIGGER_REINSTATEMENT (restriction active)" }
+        - { from: COMP_STATE_PAYOUT_FROZEN, to: COMP_STATE_FINANCIAL_HOLD, trigger: "ENFORCE_TRIGGER_REINSTATEMENT (FPV active)" }
+        - { from: COMP_STATE_FULL, to: COMP_STATE_SETTLED, trigger: "Exit trigger / ENFORCE_TRIGGER_TERMINATION" }
+        - { from: COMP_STATE_BONUS_SUSPENDED, to: COMP_STATE_SETTLED, trigger: "Exit trigger / ENFORCE_TRIGGER_TERMINATION" }
+        - { from: COMP_STATE_FINANCIAL_HOLD, to: COMP_STATE_SETTLED, trigger: "Exit trigger / ENFORCE_TRIGGER_TERMINATION" }
+        - { from: COMP_STATE_PAYOUT_FROZEN, to: COMP_STATE_SETTLED, trigger: "Exit trigger / ENFORCE_TRIGGER_TERMINATION" }
+      invalid_transitions:
+        - { from: COMP_STATE_SETTLED, to: any, reason: "Terminal state. INV-COMP-09." }
+  repository_integration_tests:
+    framework: "TestContainers + PostgreSQL"
+    required_tests:
+      - "Append-only entitlement_ledger entries are immutable (INV-COMP-02)"
+      - "entry_sequence monotonically increasing per csp_id"
+      - "One bonus evaluation per CSP per period (unique constraint)"
+      - "Optimistic locking on csp_compensation_state, fpv_hold_records, correction_balance_tracker"
+      - "processed_events deduplication (INV-CS-08)"
+      - "Rate card version uniqueness"
+  full_integration_tests:
+    framework: "@SpringBootTest + TestContainers"
+    happy_path:
+      - "RECHARGE_CONFIRMED → base payout recorded → COMP_CONNECTION_CREDIT_ISSUED emitted"
+      - "Monthly bonus evaluation → eligible CSP → COMP_CONNECTION_CREDIT_ISSUED (BONUS_CREDIT) emitted"
+      - "Monthly bonus evaluation → ineligible CSP → no bonus, COMP_ENTITLEMENT_UPDATED with NONE"
+      - "ENFORCE_TRIGGER_RESTRICTION → posture BONUS_SUSPENDED → COMP_POSTURE_CHANGED emitted"
+      - "ENFORCE_TRIGGER_RESTRICTION_LIFTED → posture FULL → COMP_POSTURE_CHANGED emitted"
+      - "ENFORCE_TRIGGER_FPV → posture FINANCIAL_HOLD → hold computed → COMP_POSTURE_CHANGED emitted"
+      - "ENFORCE_TRIGGER_FPV_CLEARED → hold released → posture reverted"
+      - "ENFORCE_TRIGGER_SUSPENSION → posture PAYOUT_FROZEN → COMP_POSTURE_CHANGED emitted"
+      - "ENFORCE_TRIGGER_REINSTATEMENT → deductions applied → posture reverted to highest remaining"
+      - "Exit trigger → settlement snapshot → final credits → COMP_STATE_SETTLED"
+      - "CI_SUPPORT_DISBURSEMENT_APPROVED → COMP_INTERVENTION_SUPPORT_CREATED emitted"
+      - "Carry fee: idle > C05 → carry fee computed and recorded"
+      - "RECHARGE_REVERSED → negative correction via COMP_CONNECTION_CREDIT_ISSUED"
+      - "Correction carry-forward: correction exceeds cycle credit → correction_balance carried"
+      - "POSTURE_UNVERIFIED: base continues, bonus uses last verified posture"
+    failure_paths:
+      - "Duplicate RECHARGE_CONFIRMED → 200 no-op (INV-CS-08)"
+      - "CUSTOMER_RECHARGE_CONFIRMED → rejected (INV-CS-12)"
+      - "Event on SETTLED CSP → rejected (INV-COMP-09)"
+      - "FPV with deposit < estimated → overflow to wallet (INV-COMP-11)"
+      - "POSTURE_UNVERIFIED exceeds C09 → ops escalation"
+      - "Correction balance at exit → POST_EXIT_RECOVERABLE_DUE if settlement insufficient (CO-J3)"
+  load_tests:
+    - "500 rps recharge credit processing sustained for 10 minutes"
+    - "Concurrent enforcement triggers for same CSP (optimistic locking correctness)"
+    - "Monthly bonus evaluation across 10,000 CSPs within SLA"
+  chaos_tests:
+    - "Quality OS unavailable during bonus evaluation → last confirmed tier used"
+    - "Enforcement OS unhealthy → POSTURE_UNVERIFIED, base continues"
+    - "Database connection failure → events buffered, retry"
+
+# =============================================================================
+# 22. Disaster Recovery
+# =============================================================================
+disaster_recovery:
+  rto_minutes: 30
+  rpo_minutes: 5
+  backup:
+    frequency: continuous
+    method: "PostgreSQL WAL streaming + daily snapshots"
+
+# =============================================================================
+# 23. Developer Experience
+# =============================================================================
+developer_experience:
+  local_setup:
+    tool: docker-compose
+  dependency_mocks:
+    - service: recharge-validator
+      mock_type: "CEF event stub (RECHARGE_CONFIRMED, RECHARGE_REVERSED)"
+    - service: quality-service
+      mock_type: "CEF event stub (EVALUATION_CYCLE_CLOSED with composite states)"
+    - service: enforcement-service
+      mock_type: "CEF event stub (all ENFORCE_TRIGGER_* events, ES_HEALTHY_CYCLE_CONFIRMED, ENFORCEMENT_POSTURE_UPDATED)"
+    - service: asset-custody-service
+      mock_type: "CEF event stub (CUSTODY_IDLE_STATUS_UPDATED)"
+    - service: exit-service
+      mock_type: "CEF event stub (EXIT_TRIGGER_SETTLEMENT)"
+    - service: ci-service
+      mock_type: "CEF event stub (CI_SUPPORT_DISBURSEMENT_APPROVED)"
+    - service: csp-auth-service
+      mock_type: "JWT issuer stub"
+    - service: registry-service
+      mock_type: "Static parameter config (C01-C09, rate card, bonus tier thresholds)"

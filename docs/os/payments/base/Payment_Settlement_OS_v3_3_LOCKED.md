@@ -290,7 +290,7 @@ If EXIT_TRIGGER_TRANCHE_1 arrives while a wallet operation is in progress, curre
 **Events emitted:**
 
 - `BANK_ACCOUNT_ADDED` — Payload: csp_id, bank_account_id, bank_name, state. Emitted when new bank account is added and verified.
-- `BANK_ACCOUNT_DEACTIVATED` — Payload: csp_id, bank_account_id, reason (OWNER_DEACTIVATED / VERIFICATION_FAILED). Emitted when bank account is deactivated.
+- `BANK_ACCOUNT_DEACTIVATED` — Payload: csp_id, bank_account_id, reason (OWNER_DEACTIVATED / VERIFICATION_FAILED / SUPERSEDED). Emitted when bank account is deactivated. SUPERSEDED = auto-deactivation of previous account when new account is added per INV-PS-22.
 
 **Invariants:** See §8 — INV-PS-22 (single active), INV-PS-23 (withdrawal gate), INV-PS-24 (Owner-only).
 
@@ -447,7 +447,7 @@ NetBox settlement is never triggered by Asset Custody OS. ACS informs PS of devi
 
 **BANK_ACCOUNT_DEACTIVATED:**
 - Authoritative emitter: Payment Service (PS). Event class: FACT. Entity scope: csp. Partition key: csp_id.
-- Payload: csp_id, bank_account_id, reason (OWNER_DEACTIVATED / VERIFICATION_FAILED).
+- Payload: csp_id, bank_account_id, reason (OWNER_DEACTIVATED / VERIFICATION_FAILED / SUPERSEDED). SUPERSEDED = auto-deactivation per INV-PS-22.
 
 ### 7.3 Write-Back Prohibition
 
@@ -578,7 +578,7 @@ Payment OS never writes to:
 | v3.0 | April 6, 2026 | **Regular settlement removal + per-event credit model.** (1) SETTLEMENT_LOCKED and SETTLEMENT_CORRECTION_ISSUED removed — regular settlement batch was fictional. Credits are per-event via COMP_CONNECTION_CREDIT_ISSUED (PS is required consumer per ESR v2.20). (2) Three-balance model → single WALLET_BALANCE. RESERVED_FOR_SETTLEMENT and AVAILABLE_BALANCE removed. (3) Withdrawal gate: amount ≤ WALLET_BALANCE (was AVAILABLE_BALANCE). (4) Cross-ledger transfer gate: amount ≤ WALLET_BALANCE. (5) Priority table: 4 rows (was 5). Settlement reservation row removed. (6) Credit-before-debit rule added. Withdrawal gate timing rule added. Execution window defined as one atomic event-handling transaction per CSP. (7) Wallet entry types: BASE_PAYOUT trigger = COMP_CONNECTION_CREDIT_ISSUED (was SETTLEMENT_LOCKED). BONUS_CREDIT trigger = COMP_CONNECTION_CREDIT_ISSUED. SETTLEMENT_CORRECTION entry type removed — corrections via PROGRAM_CREDIT. (8) Single canonical credit ingress: COMP_CONNECTION_CREDIT_ISSUED is the sole event that credits wallet. COMP_INTERVENTION_SUPPORT_CREATED removed from direct consumption — intervention support routes through COMP_CONNECTION_CREDIT_ISSUED (credit_type = PROGRAM_CREDIT, program_ref = INTERVENTION_SUPPORT). (9) INV-PAY-12 added (immediate credit processing). INV-PS-12 (settlement reservation atomicity), INV-PS-14 (settlement decomposability), INV-PS-25 (settlement-cycle bank binding) removed. (10) FM-PAY-01 (batch failure), FM-PAY-08 (settlement delay) removed. TRD-PAY-01 (twice-weekly vs real-time) removed. ASM-PAY-02 (entitlement completeness before batch) removed. (11) P197, P198, P_SETTLEMENT_RESERVE_MODE deprecated. P202 (PA_RECONCILIATION_SCHEDULE) retained for daily reconciliation. (12) Dashboard: Wallet Balance (single number) + Transaction History + Monthly Earnings Summary. (13) Bank account binding: withdrawal-time (was settlement-cycle). (14) §4.1 state table separated: Compensation-posture-driven states (ACTIVE/HOLD/FROZEN) vs Exit-driven states (SETTLING/CLOSED). (15) Appendix B: settlement source descriptions updated to per-event model. Depends on: Compensation OS v2.0, ESR v2.20. |
 | v3.1 | April 6, 2026 | Round 3 reconciliation amendments. (1) Signed amount processing rules added for COMP_CONNECTION_CREDIT_ISSUED (CO-J1): negative amounts = corrections/debits, ordering rule (credits first, then debits by priority), idempotency keyed on recharge_event_ref/correction_ref. (2) Upstream dependency versions updated: ACS v1.3→v1.7, Compensation v2.0→v2.2, Exit v1.7→v1.9, Enforcement→v1.8. |
 | v3.2 | April 6, 2026 | Cross-OS audit fix S2-6: explicit credit_sequence ordering statement added to §7.1 COMP_CONNECTION_CREDIT_ISSUED consumption rules. Per-partition FIFO on csp_id guarantees delivery order; out-of-sequence events rejected. |
-| v3.3 | April 7, 2026 | P199 reference corrected to P202 (PA_RECONCILIATION_SCHEDULE). P199 is DA_OVERRIDE_WATCHDOG_EXPIRY owned by D&A OS — collision resolved. P158 deprecated annotation added. §7.1 ESR canonical name note for EXIT_TRIGGER_SETTLEMENT. §7.2 ASSET_LIABILITY_SETTLED payload clarification (v2: total_liability only). No behavioral changes. |
+| v3.3 | April 7, 2026 | P199 reference corrected to P202 (PA_RECONCILIATION_SCHEDULE). P199 is DA_OVERRIDE_WATCHDOG_EXPIRY owned by D&A OS — collision resolved. P158 deprecated annotation added. §7.1 ESR canonical name note for EXIT_TRIGGER_SETTLEMENT. §7.2 ASSET_LIABILITY_SETTLED payload clarification (v2: total_liability only). No behavioral changes. S1-PA-29 fix: SUPERSEDED added to BANK_ACCOUNT_DEACTIVATED reason enum in §4.8 and §7.2 — implied by INV-PS-22 auto-deactivation when new account added but previously missing from enum. |
 
 ### Cross-OS Version Dependencies
 

@@ -388,6 +388,8 @@ All parameters below are SPR-governed. IDs are provisional (P74-P80 range, pendi
 
 **Parameter binding model:** Event-driven. Parameters bind at event timestamp, consistent with SPR v1.1 binding rules.
 
+**Note on OS-local parameter keys:** The parameter keys used in this table (e.g., `T_install_window`, `N_install_retry_max`) are OS-local shorthand. The canonical SPR-registered IDs are P74-P80, P174. Code and cross-OS references must use SPR canonical P-numbers.
+
 **Parameter ownership boundaries:**
 - P74 (`T_install_window`) is CL OS-owned. It governs time in PENDING_INSTALL state. D&A OS P41 (`T_acceptance_window`) governs time for CSP to accept ASSIGNED — different lifecycle segment, different OS authority.
 - P75 (`T_request_expiry`) is CL OS-owned. It governs total time in REQUESTED state. D&A OS P40 (`T_unassigned_max`) governs escalation within D&A's allocation queue — D&A may escalate multiple times within P75's window before CL OS expires the request.

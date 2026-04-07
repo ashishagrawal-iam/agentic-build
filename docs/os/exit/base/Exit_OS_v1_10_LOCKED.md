@@ -285,6 +285,8 @@ S6 is terminal for the exit lifecycle. Re-entry is a fresh onboarding — not re
 | Task Non-Completion | P26 | 2 | 5 days | 24 hours |
 | Workflow Evasion | P27 | 4 | 10 days | 72 hours |
 
+**Note on OS-local parameter keys:** The parameter keys used in §5 tables are OS-local shorthand. The canonical SPR-registered IDs are P23-P39, P132-P134, P170-P172, P203. Code and cross-OS references must use SPR canonical P-numbers. Grace windows map to SPR as: responsiveness grace = P170, task grace = P171, workflow evasion grace = P203.
+
 ### 5.4 R2 Threshold
 
 Single verified artifact. Immediate escalation. No batch delay.
@@ -367,6 +369,8 @@ Wave 2 (Levers + Lifecycle). Can operate in degraded mode with pre-defined fallb
 | CI OS v1.6 | EXIT_INITIATED | S1 entry | Notifies CI OS that exit has been declared for a CSP |
 | Onboarding Service | CSP_REENTRY_EVALUATED, CSP_REENTRY_APPROVED, CSP_REENTRY_DENIED | Re-entry evaluation | Re-entry governance |
 | XS | REALLOCATION_TIMEOUT_REACHED | S3 timeout | Forced S4 progression |
+
+**Signal-to-Event Mapping (ESR clarification):** EXIT_TRIGGER_* signals listed in the table above are OS-level behavioral contracts describing the semantic trigger for downstream consequences during exit stages. On the event bus, these are delivered via `EXIT_STAGE_CHANGED` (ESR §3.4) or direct service calls (e.g., `SYSTEM_DEACTIVATION` to CLS). EXIT_TRIGGER_* names do not appear as standalone ESR event types. Downstream services derive trigger semantics from `exit_stage`, `exit_type`, and stage-specific payload fields.
 
 **SYSTEM_DEACTIVATION emission contract:**
 

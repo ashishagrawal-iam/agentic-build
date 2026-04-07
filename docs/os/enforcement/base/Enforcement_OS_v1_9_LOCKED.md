@@ -24,6 +24,8 @@ All parameters use symbolic IDs. Numeric values are set during calibration. Enfo
 | P_FPV_EVIDENCE_WINDOW | FPV Evidence Window | Time window for collecting evidence per FPV Classification Rules (§3.2) before FPV determination. | TBD |
 | P_FPV_APPEAL_WINDOW | FPV Appeal Window | Time window for CSP to submit new evidence for re-evaluation. | TBD |
 
+**Note on OS-local parameter keys:** The parameter keys used in this table (E01-E07, P_FPV_*) are OS-local shorthand. The canonical SPR-registered IDs are P06-P08, P15, P162-P163. Code and cross-OS references must use SPR canonical P-numbers.
+
 **Parameter Constraint:** Enforcement evaluation cadence is NOT independent. Enforcement consumes Quality evaluation cycles. When Quality updates state per QUAL P01, Enforcement reads the new state. Enforcement never evaluates faster than Quality.
 
 ---
@@ -209,6 +211,8 @@ Enforcement emits triggers. Downstream OSes execute consequences.
 | CAPABILITY_RESET_TRIGGERED | Quality meets CI trigger rule | CI OS | Starts capability intervention lifecycle. |
 
 **Consequence Separation:** Enforcement emits triggers. It executes zero consequences.
+
+**Signal-to-Event Mapping (ESR clarification):** ENFORCE_TRIGGER_* signals listed above are OS-level behavioral contracts describing the semantic trigger for downstream consequences. On the event bus, these are delivered via `ENFORCEMENT_POSTURE_UPDATED` (ESR §3.8). Downstream services consume `ENFORCEMENT_POSTURE_UPDATED` and derive the trigger semantics from `posture_state`, `dominant_track`, and `reason_code` fields. ENFORCE_TRIGGER_* names do not appear as standalone ESR event types.
 
 ### 7.1 Downstream Precedence Requirements
 

@@ -280,6 +280,8 @@ All parameters are SPR-governed. IDs are provisional (P81-P90 range, pending SPR
 | P85 | `T_visibility_audit_retention` | Minimum retention period for Audit Trail View records | 365 days | Global | Tier 1 |
 | P86 | `N_alert_routing_failure_threshold` | Count of ALLOC_STATE_ROUTING_FAILURE events in a zone within a cycle that triggers OPERATIONAL_ALERTS_VIEW escalation | 3 | Per-zone | Tier 2 |
 | P87 | `T_exposure_direction_window` | Rolling window for computing exposure band direction indicator (improving / stable / declining) | 2 cycles | Per-CSP | Tier 3 |
+| P88 | `N_r3_zone_identity_min_csp` | Minimum CSP count in zone before CSP-identifiable metrics appear in R3 outputs. Prevents identity inference in low-CSP zones. | Operator-configurable (recommended 2-3) | Per-zone | Tier 3 |
+| P164 | `VIS_CHANGE_NOTICE_BUFFER` | Minimum advance notice (hours) for partner-impacting system changes via SYSTEM_CHANGE_NOTICE. | 24-72 hours | Global | Tier 3 |
 
 **Parameter binding model:** Event-driven. Parameters bind at projection computation time, consistent with SPR v1.2 binding rules. Visibility OS parameters govern latency thresholds and alert triggers — not OS state machines. Changes to these parameters do not alter what is visible; they alter when a projection transitions to STALE or triggers an alert.
 

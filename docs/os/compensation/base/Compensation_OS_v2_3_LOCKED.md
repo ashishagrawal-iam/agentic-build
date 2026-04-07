@@ -103,6 +103,8 @@ Calibration duration: per OSTF §5.1 High-Centrality Exception — Compensation 
 | C08 | Retrieval Window Cap | Maximum number of days RETRIEVAL_PENDING clock pause is allowed before carry fee counter resumes. Prevents indefinite avoidance of carry fee by marking retrieval pending without completing return. | [___] days |
 | C09 | POSTURE_UNVERIFIED Timeout | Maximum duration (in evaluation cycles) that POSTURE_UNVERIFIED flag may persist before ops escalation. If Enforcement OS health is not restored within C09 cycles, system escalates to ops for manual posture verification. Base payout continues unconditionally throughout. Prevents indefinite posture ambiguity. (Decision B-CO-5.) | 2 cycles |
 
+**Note on OS-local parameter keys:** The parameter keys used in this table (C01-C09) are OS-local shorthand. The canonical SPR-registered IDs are P09-P14, P16, P16b-P16c, P197. Code and cross-OS references must use SPR canonical P-numbers.
+
 Parameter Lock: Calibration Mode ends when BOTH gates are met: (1) minimum 6 evaluation cycles complete, AND (2) Quality OS has entered Autonomous Mode. After both gates clear, Compensation enters Autonomous Mode. Changes then require Override Protocol (OSTF §5.3). Rate card changes always require version increment regardless of mode.
 
 ### 4.1 Stability Band Doctrine (Wave 1)

@@ -1,0 +1,2031 @@
+# PRD YAML — Payment & Settlement Service
+# Generated from: Payment_Settlement_OS_v3_2_LOCKED.md
+# ESR cross-reference: ESR_v2_22_LOCKED.md
+# Date: 2026-04-06
+#
+# Excluded (irrelevant to WIOM):
+#   - multi_tenancy
+#   - internationalisation (INR only)
+#   - cost_model
+#   - versioning_lifecycle
+#   - compliance_gdpr_pci
+
+# =============================================================================
+# 1. Header
+# =============================================================================
+service_id: csp-payment-settlement-service
+version: "1.0"
+owner: payment-team
+status: approved
+os_ref: Payment_Settlement_OS_v3_2_LOCKED.md
+consistency_requirement: strong
+
+# =============================================================================
+# 2. Interfaces
+# =============================================================================
+interfaces:
+  - type: REST
+    spec_ref: /payment-settlement-svc.yaml
+    format: OpenAPI 3.1
+    note: "Withdrawal ingress, bank account management, wallet summary, deposit summary, transaction history reads"
+  - type: CEF_EVENTS
+    format: CEF v2.0 routed
+    note: "Consumes credit/posture/custody/exit events; emits deposit, withdrawal, settlement, and bank account events"
+
+# =============================================================================
+# 3. Dependencies
+# =============================================================================
+dependencies:
+  # --- Upstream event producers ---
+  - service: compensation-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - COMP_CONNECTION_CREDIT_ISSUED
+      - COMP_POSTURE_CHANGED
+    criticality: critical
+    os_ref: Compensation_OS_v2_3_LOCKED.md
+    timing: "COMP_CONNECTION_CREDIT_ISSUED per recharge (immediate) and per C02 cycle close (monthly). COMP_POSTURE_CHANGED on posture change."
+    note: "Sole credit ingress (COMP_CONNECTION_CREDIT_ISSUED). Posture drives wallet state. All freeze signals route through Compensation posture (INV-PAY-11)."
+
+  - service: asset-custody-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - CUSTODY_STATE_CHANGED
+      - CUSTODY_CARRY_FEE_ACCRUED
+      - CUSTODY_CONDITION_CLASSIFIED
+      - ASSET_LIABILITY_SETTLED
+    criticality: critical
+    os_ref: Asset_Custody_OS_v1_8_LOCKED.md
+    timing: "CUSTODY_STATE_CHANGED on device state change. CUSTODY_CARRY_FEE_ACCRUED daily. CUSTODY_CONDITION_CLASSIFIED on inspection. ASSET_LIABILITY_SETTLED on write-off."
+    note: "Direct ACS->PS debit path for carry fee. ASSET_LIABILITY_SETTLED has event_version=2 (total_liability only, no deposit_applied/residual)."
+
+  - service: exit-service
+    type: event-consumer
+    direction: upstream
+    events:
+      - EXIT_TRIGGER_SETTLEMENT
+      - EXIT_COMPLETED
+    criticality: critical
+    os_ref: Exit_OS_v1_10_LOCKED.md
+    timing: "EXIT_TRIGGER_SETTLEMENT on S5 entry (settlement_type discriminator: TRANCHE_1 or TRANCHE_2). EXIT_COMPLETED on exit completion (XS-emitted)."
+    note: "EXIT_TRIGGER_SETTLEMENT is a single event with settlement_type discriminator (not separate TRANCHE_1/TRANCHE_2 events). EXIT_COMPLETED is consumed, not emitted by PS."
+
+  # --- Downstream event consumers ---
+  - service: exit-service
+    type: event-producer
+    direction: downstream
+    events:
+      - SETTLEMENT_EXECUTION_COMPLETE
+    criticality: critical
+    os_ref: Exit_OS_v1_10_LOCKED.md
+    timing: "On completion of exit settlement execution"
+    note: "PS emits SETTLEMENT_EXECUTION_COMPLETE (not EXIT_COMPLETED). XS consumes for exit state progression."
+
+  - service: projection-layer
+    type: event-producer
+    direction: downstream
+    events:
+      - DEPOSIT_BALANCE_UPDATED
+      - WITHDRAWAL_INITIATED
+      - WITHDRAWAL_COMPLETED
+      - WITHDRAWAL_FAILED
+      - BANK_ACCOUNT_ADDED
+      - BANK_ACCOUNT_DEACTIVATED
+    criticality: medium
+    timing: "On every deposit/withdrawal/bank-account mutation"
+    note: "Non-required consumer for CSP App display"
+
+  # --- Infrastructure ---
+  - service: postgresql
+    type: datastore
+    direction: downstream
+    data:
+      - wallet_states
+      - wallet_ledger
+      - liability_ledger
+      - deposit_ledger
+      - csp_bank_accounts
+      - withdrawal_records
+      - reconciliation_violations
+      - processed_events
+      - payment_audit_log
+    criticality: critical
+    timing: "Every transaction"
+
+  - service: aws-eventbridge
+    type: scheduler
+    direction: downstream
+    criticality: high
+    timing: "Daily reconciliation at P_PA_RECONCILIATION_SCHEDULE (P199, default 02:00 Asia/Kolkata)"
+    note: "Schedules daily entitlement-wallet-liability reconciliation task"
+
+  - service: aws-parameter-store
+    type: secrets-provider
+    direction: upstream
+    criticality: high
+    timing: "On startup and secret rotation"
+
+  - service: csp-auth-service
+    type: auth-provider
+    direction: upstream
+    criticality: critical
+    timing: "Every ingress and read request"
+    note: "JWT validation for CSP App requests. RBAC via Permit.io SDK."
+
+  - service: registry-service
+    type: config-consumer
+    direction: upstream
+    criticality: high
+    timing: "On startup and parameter refresh"
+    note: "Provides P_PA_WITHDRAWAL_DAYS (P175), P_PA_MAX_WITHDRAWALS_PER_DAY (P176), rate card for carry fee paise conversion"
+
+  - service: banking-gateway
+    type: http
+    direction: downstream
+    criticality: critical
+    timing: "On every withdrawal execution (synchronous atomic per ASM-PAY-06)"
+    note: "UPI/NEFT/IMPS. Bank failure = FAILED immediately. No retry. No queue."
+
+# =============================================================================
+# 4. State Machines
+# =============================================================================
+state_machines:
+  # --- Wallet state machine ---
+  - entity: wallet.wallet_state
+    owner: payment-settlement-service
+    write_authority: exclusive
+    consistency: strong
+    initial_state: ACTIVE
+    terminal_states:
+      - CLOSED
+    states:
+      - id: ACTIVE
+        terminal: false
+        description: "Compensation posture FULL or BONUS_SUSPENDED. Credits flow. Withdrawals open. Liability auto-adjusts."
+      - id: HOLD
+        terminal: false
+        description: "Compensation posture FINANCIAL_HOLD. Credits flow. Withdrawals blocked. Liability auto-adjusts."
+      - id: FROZEN
+        terminal: false
+        description: "Compensation posture PAYOUT_FROZEN. Credits flow (accrual continues). Withdrawals blocked."
+      - id: SETTLING
+        terminal: false
+        description: "EXIT_TRIGGER_SETTLEMENT (TRANCHE_1) from Exit OS. Final settlement sequence. Posture changes recorded for audit but do not alter wallet state."
+      - id: CLOSED
+        terminal: true
+        description: "All balances resolved. Ledger archived. Terminal."
+    transitions:
+      - from: ACTIVE
+        to: HOLD
+        trigger: "COMP_POSTURE_CHANGED with new_posture = COMP_STATE_FINANCIAL_HOLD"
+        guard: "INV-PAY-11: wallet state exclusively follows Compensation posture"
+        actor: system
+        reversible: true
+        note: "Immediate on posture state change"
+      - from: HOLD
+        to: ACTIVE
+        trigger: "COMP_POSTURE_CHANGED with new_posture = COMP_STATE_FULL or COMP_STATE_BONUS_SUSPENDED"
+        guard: "INV-PAY-11"
+        actor: system
+        reversible: true
+      - from: ACTIVE
+        to: FROZEN
+        trigger: "COMP_POSTURE_CHANGED with new_posture = COMP_STATE_PAYOUT_FROZEN"
+        guard: "INV-PAY-11"
+        actor: system
+        reversible: true
+      - from: HOLD
+        to: FROZEN
+        trigger: "COMP_POSTURE_CHANGED with new_posture = COMP_STATE_PAYOUT_FROZEN"
+        guard: "INV-PAY-11"
+        actor: system
+        reversible: true
+      - from: FROZEN
+        to: ACTIVE
+        trigger: "COMP_POSTURE_CHANGED with new_posture = COMP_STATE_FULL or COMP_STATE_BONUS_SUSPENDED"
+        guard: "INV-PAY-11"
+        actor: system
+        reversible: true
+      - from: FROZEN
+        to: HOLD
+        trigger: "COMP_POSTURE_CHANGED with new_posture = COMP_STATE_FINANCIAL_HOLD"
+        guard: "INV-PAY-11"
+        actor: system
+        reversible: true
+      - from: ACTIVE
+        to: SETTLING
+        trigger: "EXIT_TRIGGER_SETTLEMENT with settlement_type = TRANCHE_1"
+        guard: "Current operation completes first if mid-operation"
+        actor: system
+        reversible: false
+        note: "Exit-driven. Posture changes recorded for audit but do not alter wallet state."
+      - from: HOLD
+        to: SETTLING
+        trigger: "EXIT_TRIGGER_SETTLEMENT with settlement_type = TRANCHE_1"
+        guard: "Current operation completes first if mid-operation"
+        actor: system
+        reversible: false
+      - from: FROZEN
+        to: SETTLING
+        trigger: "EXIT_TRIGGER_SETTLEMENT with settlement_type = TRANCHE_1"
+        guard: "Current operation completes first if mid-operation"
+        actor: system
+        reversible: false
+      - from: SETTLING
+        to: CLOSED
+        trigger: "EXIT_COMPLETED consumption (final tranche completion + reconciliation verification, OR P36 forced closure)"
+        guard: "All balances resolved or POST_EXIT_RECOVERABLE_DUE recorded"
+        actor: system
+        reversible: false
+        note: "EXIT_COMPLETED is consumed from XS, not emitted by PS"
+    invariant_ref:
+      - INV-PAY-03
+      - INV-PAY-08
+      - INV-PAY-09
+      - INV-PAY-10
+      - INV-PAY-11
+
+  # --- Bank account state machine ---
+  - entity: csp_bank_account.state
+    owner: payment-settlement-service
+    write_authority: exclusive
+    consistency: strong
+    initial_state: ACTIVE
+    terminal_states: []
+    states:
+      - id: ACTIVE
+        terminal: false
+        description: "Verified. Withdrawal proceeds route here. At most 1 ACTIVE per CSP (INV-PS-22)."
+      - id: INACTIVE
+        terminal: false
+        description: "Deactivated by Owner or verification failure. Cannot receive withdrawals."
+    transitions:
+      - from: ACTIVE
+        to: INACTIVE
+        trigger: "Owner deactivates or verification failure"
+        guard: "INV-PS-24: Owner-only bank modification"
+        actor: csp
+        reversible: false
+        note: "System can also deactivate on verification failure"
+      - from: INACTIVE
+        to: ACTIVE
+        trigger: "Owner adds new account and verification passes"
+        guard: "INV-PS-22: previous ACTIVE account deactivated first. INV-PS-24: Owner-only."
+        actor: csp
+        reversible: false
+    invariant_ref:
+      - INV-PS-22
+      - INV-PS-23
+      - INV-PS-24
+
+# =============================================================================
+# 5. Failure Modes
+# =============================================================================
+failure_modes:
+  - id: FM-PAY-02
+    failure: "Entitlement Desync — entitlement total minus wallet total minus liability total is non-zero"
+    response: "Halt credit processing for affected CSP. Diagnostic reconciliation. Forward-effective correction via COMP_CONNECTION_CREDIT_ISSUED (credit_type = PROGRAM_CREDIT, program_ref = CORRECTION). INV-PAY-01."
+    severity: high
+  - id: FM-PAY-03
+    failure: "Banking Rail Failure — bank transfer fails during withdrawal execution"
+    response: "Withdrawal FAILED immediately. Wallet unchanged (atomic rollback). CSP may initiate new withdrawal. No automatic retry. No queue. INV-PS-17, ASM-PAY-06."
+    severity: high
+  - id: FM-PAY-04
+    failure: "Incorrect Freeze — wallet frozen due to incorrect posture signal"
+    response: "On unfreeze (COMP_POSTURE_CHANGED to non-frozen posture), withdrawal available immediately. INV-PAY-03."
+    severity: medium
+  - id: FM-PAY-05
+    failure: "Exit — Asset Unresolved — custody not confirmed and no write-off within P36 window"
+    response: "Tranche 1 executes. Tranche 2 waits for custody or write-off. No estimation. At P36: forced S6, unresolved amounts become POST_EXIT_RECOVERABLE_DUE. INV-PS-15."
+    severity: high
+  - id: FM-PAY-06
+    failure: "Withdrawal on non-withdrawal day"
+    response: "WITHDRAWAL_WINDOW_CLOSED. Return 422 with next_withdrawal_day. No state change. INV-PS-16."
+    severity: low
+  - id: FM-PAY-07
+    failure: "Withdrawal daily limit exceeded"
+    response: "WITHDRAWAL_DAILY_LIMIT_REACHED. Return 422 with remaining_count = 0. No state change. INV-PS-16."
+    severity: low
+
+# =============================================================================
+# 6. Rollback
+# =============================================================================
+rollback:
+  strategy: forward-correction
+  schema_migration: backward-compatible
+  rollback_trigger: "Entitlement desync detected by daily reconciliation (INV-PAY-01) or event processing failure"
+  rollback_steps:
+    - "Halt credit processing for affected CSP"
+    - "Run diagnostic reconciliation to identify delta"
+    - "Issue forward-effective correction via COMP_CONNECTION_CREDIT_ISSUED (credit_type = PROGRAM_CREDIT, program_ref = CORRECTION)"
+    - "Correction entry carries correction_ref referencing original entry_sequence"
+    - "No credited wallet entry is ever reversed (INV-PAY-04)"
+  data_migration:
+    approach: flyway-versioned
+
+# =============================================================================
+# 7. Data Retention
+# =============================================================================
+data_retention:
+  - entity: wallet_states
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: false
+    reason: "Active wallet lifecycle. Auditable per INV-PAY-05."
+  - entity: wallet_ledger
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Immutable audit trail. INV-PAY-04 (credit immutability). INV-PAY-05 (no discretionary mutation)."
+  - entity: liability_ledger
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Immutable audit trail. INV-PAY-06 (liability transparency)."
+  - entity: deposit_ledger
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Immutable audit trail. INV-PS-08 (deposit event completeness)."
+  - entity: csp_bank_accounts
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: false
+    reason: "Bank account lifecycle. INV-PS-22, INV-PS-24."
+  - entity: withdrawal_records
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Withdrawal audit trail. INV-PS-17, INV-PS-21."
+  - entity: reconciliation_violations
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Reconciliation investigation trail. INV-PAY-01."
+  - entity: processed_events
+    retention_days: 365
+    archive_strategy: null
+    immutable: true
+    reason: "Idempotency deduplication window"
+  - entity: payment_audit_log
+    retention_days: 3650
+    archive_strategy: "cold-storage after 365 days"
+    immutable: true
+    reason: "Full audit trail per INV-PAY-05"
+
+# =============================================================================
+# 8. Flows
+# =============================================================================
+flows:
+  # --- Credit processing flow ---
+  - id: process_credit
+    title: "Process COMP_CONNECTION_CREDIT_ISSUED"
+    owner: payment-settlement-service
+    trigger: "COMP_CONNECTION_CREDIT_ISSUED event received"
+    sla_ms: 500
+    steps:
+      - id: start_credit
+        label: "Receive COMP_CONNECTION_CREDIT_ISSUED"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: check_idempotency_credit
+      - id: check_idempotency_credit
+        label: "Check processed_events for duplicate (event_id + partition_key)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_credit
+          - condition: new
+            to: validate_credit_sequence
+      - id: validate_credit_sequence
+        label: "Validate credit_sequence ordering per csp_id. Reject out-of-sequence."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: in_sequence
+            to: check_signed_amount
+          - condition: out_of_sequence
+            to: end_error_out_of_sequence
+      - id: check_signed_amount
+        label: "Check amount sign: positive = credit, negative = correction/debit"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: positive
+            to: apply_credit
+          - condition: negative
+            to: apply_debit_by_priority
+      - id: apply_credit
+        label: "Credit WALLET_BALANCE. Map credit_type to entry type (CONNECTION_ENTITLEMENT->BASE_PAYOUT, BONUS_CREDIT->BONUS_CREDIT, PROGRAM_CREDIT->INTERVENTION_CREDIT)."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: check_liability_auto_adjust
+      - id: check_liability_auto_adjust
+        label: "If liability > 0, apply LIABILITY_AUTO_ADJUST (priority 1): 100% of credit until liability = 0"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: record_processed_credit
+      - id: apply_debit_by_priority
+        label: "Apply negative amount as debit per priority table. Floor wallet at 0, overflow to liability."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: record_processed_credit
+      - id: record_processed_credit
+        label: "Write processed_events + audit log in same transaction"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_credit_success
+      - id: end_credit_success
+        label: "Credit/debit applied successfully"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_credit
+        label: "Duplicate event discarded (return 200)"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_error_out_of_sequence
+        label: "Out-of-sequence event rejected and logged"
+        type: end_error
+        owner: payment-settlement-service
+
+  # --- Posture change flow ---
+  - id: process_posture_change
+    title: "Process COMP_POSTURE_CHANGED"
+    owner: payment-settlement-service
+    trigger: "COMP_POSTURE_CHANGED event received"
+    sla_ms: 200
+    steps:
+      - id: start_posture
+        label: "Receive COMP_POSTURE_CHANGED"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_posture
+      - id: check_idempotency_posture
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_posture
+          - condition: new
+            to: check_wallet_settling
+      - id: check_wallet_settling
+        label: "If wallet state = SETTLING or CLOSED, record for audit but do not alter wallet state"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: settling_or_closed
+            to: record_audit_posture
+          - condition: active_state
+            to: map_posture_to_wallet_state
+      - id: map_posture_to_wallet_state
+        label: "Map new_posture to wallet state per OS §4.1 table"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: apply_wallet_state_transition
+      - id: apply_wallet_state_transition
+        label: "Update wallet_state. Write audit log."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: record_processed_posture
+      - id: record_audit_posture
+        label: "Record posture change in audit log (no state mutation)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: record_processed_posture
+      - id: record_processed_posture
+        label: "Write processed_events"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_posture_success
+      - id: end_posture_success
+        label: "Posture change processed"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_posture
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: payment-settlement-service
+
+  # --- Carry fee flow ---
+  - id: process_carry_fee
+    title: "Process CUSTODY_CARRY_FEE_ACCRUED"
+    owner: payment-settlement-service
+    trigger: "CUSTODY_CARRY_FEE_ACCRUED event received (daily accrual)"
+    sla_ms: 500
+    steps:
+      - id: start_carry_fee
+        label: "Receive CUSTODY_CARRY_FEE_ACCRUED"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_carry_fee
+      - id: check_idempotency_carry_fee
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_carry_fee
+          - condition: new
+            to: convert_units_to_paise
+      - id: convert_units_to_paise
+        label: "Convert total_accrual_units to paise using Rate Card (INV-ACO-03: ACS emits units not paise)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: apply_carry_fee_debit
+      - id: apply_carry_fee_debit
+        label: "Debit WALLET_BALANCE (floor Rs.0). Overflow to liability ledger. Entry type: CARRY_FEE."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: record_processed_carry_fee
+      - id: record_processed_carry_fee
+        label: "Write processed_events + audit log"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_carry_fee_success
+      - id: end_carry_fee_success
+        label: "Carry fee debit applied"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_carry_fee
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: payment-settlement-service
+
+  # --- Withdrawal flow ---
+  - id: process_withdrawal
+    title: "CSP Withdrawal (Atomic)"
+    owner: payment-settlement-service
+    trigger: "CSP submits withdrawal request via ingress"
+    sla_ms: 5000
+    steps:
+      - id: start_withdrawal
+        label: "Receive withdrawal request"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_withdrawal
+      - id: check_idempotency_withdrawal
+        label: "Check X-Idempotency-Token"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_withdrawal
+          - condition: new
+            to: check_withdrawal_window
+      - id: check_withdrawal_window
+        label: "Check if today is in P_PA_WITHDRAWAL_DAYS (P175). Check per-day cap P_PA_MAX_WITHDRAWALS_PER_DAY (P176)."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: window_closed
+            to: end_error_window_closed
+          - condition: limit_exceeded
+            to: end_error_limit_exceeded
+          - condition: open
+            to: check_wallet_state_withdrawal
+      - id: check_wallet_state_withdrawal
+        label: "Check wallet_state = ACTIVE. HOLD/FROZEN/SETTLING/CLOSED block withdrawal."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: active
+            to: check_bank_account
+          - condition: blocked
+            to: end_error_withdrawal_blocked
+      - id: check_bank_account
+        label: "Check active bank account exists (INV-PS-23)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: exists
+            to: check_balance_gate
+          - condition: missing
+            to: end_error_no_bank_account
+      - id: check_balance_gate
+        label: "Check withdrawal_amount <= WALLET_BALANCE (after priority debits applied)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: sufficient
+            to: execute_bank_transfer
+          - condition: insufficient
+            to: end_error_insufficient_balance
+      - id: execute_bank_transfer
+        label: "Atomic: debit WALLET_BALANCE + execute bank transfer (synchronous per ASM-PAY-06)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 30000
+        retry:
+          max_attempts: 1
+          backoff: none
+          dlq: payment-settlement-withdrawal-dlq
+        next:
+          - condition: bank_success
+            to: emit_withdrawal_completed
+          - condition: bank_failure
+            to: emit_withdrawal_failed
+      - id: emit_withdrawal_completed
+        label: "COMMIT. Emit WITHDRAWAL_COMPLETED."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: payment-settlement-withdrawal-emit-dlq
+        next: end_withdrawal_success
+      - id: emit_withdrawal_failed
+        label: "ROLLBACK wallet. Emit WITHDRAWAL_FAILED."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: payment-settlement-withdrawal-emit-dlq
+        next: end_withdrawal_failed
+      - id: end_withdrawal_success
+        label: "Withdrawal completed. Funds transferred."
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_withdrawal_failed
+        label: "Withdrawal failed. Wallet unchanged."
+        type: end_error
+        owner: payment-settlement-service
+      - id: end_duplicate_withdrawal
+        label: "Duplicate idempotency token"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_error_window_closed
+        label: "WITHDRAWAL_WINDOW_CLOSED (422). FM-PAY-06."
+        type: end_error
+        owner: payment-settlement-service
+      - id: end_error_limit_exceeded
+        label: "WITHDRAWAL_DAILY_LIMIT_REACHED (422). FM-PAY-07."
+        type: end_error
+        owner: payment-settlement-service
+      - id: end_error_withdrawal_blocked
+        label: "Withdrawal blocked by wallet state"
+        type: end_error
+        owner: payment-settlement-service
+      - id: end_error_no_bank_account
+        label: "NO_BANK_ACCOUNT (422). INV-PS-23."
+        type: end_error
+        owner: payment-settlement-service
+      - id: end_error_insufficient_balance
+        label: "Insufficient WALLET_BALANCE"
+        type: end_error
+        owner: payment-settlement-service
+
+  # --- Exit settlement flow ---
+  - id: process_exit_settlement
+    title: "Exit Settlement (Tranche 1 and Tranche 2)"
+    owner: payment-settlement-service
+    trigger: "EXIT_TRIGGER_SETTLEMENT event received"
+    sla_ms: 10000
+    steps:
+      - id: start_exit
+        label: "Receive EXIT_TRIGGER_SETTLEMENT"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_exit
+      - id: check_idempotency_exit
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_exit
+          - condition: new
+            to: check_settlement_type
+      - id: check_settlement_type
+        label: "Route by settlement_type discriminator"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: tranche_1
+            to: execute_tranche_1
+          - condition: tranche_2
+            to: execute_tranche_2
+      - id: execute_tranche_1
+        label: "Wallet -> SETTLING. Final liability auto-adjust. Tranche 1 payout (wallet balance post auto-adjust)."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 5000
+        next: emit_settlement_complete
+      - id: execute_tranche_2
+        label: "Deposit reconciliation. Apply ASSET_LIABILITY_SETTLED forfeiture. Release net deposit."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 5000
+        next: emit_settlement_complete
+      - id: emit_settlement_complete
+        label: "Emit SETTLEMENT_EXECUTION_COMPLETE with exit_financial_status"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 500
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: payment-settlement-exit-dlq
+        next: record_processed_exit
+      - id: record_processed_exit
+        label: "Write processed_events + audit log"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_exit_success
+      - id: end_exit_success
+        label: "Settlement execution complete"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_exit
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: payment-settlement-service
+
+  # --- Custody state change flow ---
+  - id: process_custody_state_change
+    title: "Process CUSTODY_STATE_CHANGED"
+    owner: payment-settlement-service
+    trigger: "CUSTODY_STATE_CHANGED event received"
+    sla_ms: 500
+    steps:
+      - id: start_custody
+        label: "Receive CUSTODY_STATE_CHANGED"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_custody
+      - id: check_idempotency_custody
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_custody
+          - condition: new
+            to: apply_deposit_entry
+      - id: apply_deposit_entry
+        label: "Map new_state to deposit ledger entry per §7.2 entry types. Emit DEPOSIT_BALANCE_UPDATED."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 200
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: payment-settlement-custody-dlq
+        next: record_processed_custody
+      - id: record_processed_custody
+        label: "Write processed_events + audit log"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_custody_success
+      - id: end_custody_success
+        label: "Custody state change processed"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_custody
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: payment-settlement-service
+
+  # --- Condition classified flow ---
+  - id: process_condition_classified
+    title: "Process CUSTODY_CONDITION_CLASSIFIED"
+    owner: payment-settlement-service
+    trigger: "CUSTODY_CONDITION_CLASSIFIED event received"
+    sla_ms: 500
+    steps:
+      - id: start_condition
+        label: "Receive CUSTODY_CONDITION_CLASSIFIED"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_condition
+      - id: check_idempotency_condition
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_condition
+          - condition: new
+            to: apply_deposit_debit
+      - id: apply_deposit_debit
+        label: "Apply DAMAGE_CLAIM or LOSS_RECOVERY to deposit ledger. Emit DEPOSIT_BALANCE_UPDATED."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 200
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: payment-settlement-condition-dlq
+        next: record_processed_condition
+      - id: record_processed_condition
+        label: "Write processed_events + audit log"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_condition_success
+      - id: end_condition_success
+        label: "Condition classified processed"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_condition
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: payment-settlement-service
+
+  # --- Asset liability settled flow ---
+  - id: process_asset_liability_settled
+    title: "Process ASSET_LIABILITY_SETTLED"
+    owner: payment-settlement-service
+    trigger: "ASSET_LIABILITY_SETTLED event received (device write-off)"
+    sla_ms: 500
+    steps:
+      - id: start_asset_liability
+        label: "Receive ASSET_LIABILITY_SETTLED"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_asset_liability
+      - id: check_idempotency_asset_liability
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_asset_liability
+          - condition: new
+            to: apply_deposit_forfeiture
+      - id: apply_deposit_forfeiture
+        label: "Reduce deposit balance (DEPOSIT_FORFEITURE). If residual > 0, record as liability. Emit DEPOSIT_BALANCE_UPDATED."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 200
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: payment-settlement-asset-liability-dlq
+        next: record_processed_asset_liability
+      - id: record_processed_asset_liability
+        label: "Write processed_events + audit log"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_asset_liability_success
+      - id: end_asset_liability_success
+        label: "Asset liability settled processed"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_asset_liability
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: payment-settlement-service
+
+  # --- Cross-ledger transfer flow ---
+  - id: process_cross_ledger_transfer
+    title: "Cross-Ledger Transfer (Wallet to Deposit)"
+    owner: payment-settlement-service
+    trigger: "CSP requests wallet-to-deposit transfer via ingress"
+    sla_ms: 1000
+    steps:
+      - id: start_transfer
+        label: "Receive cross-ledger transfer request"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_transfer
+      - id: check_idempotency_transfer
+        label: "Check X-Idempotency-Token"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_transfer
+          - condition: new
+            to: check_transfer_gate
+      - id: check_transfer_gate
+        label: "Wallet state must be ACTIVE. Transfer amount <= WALLET_BALANCE. INV-PS-20."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: allowed
+            to: execute_atomic_transfer
+          - condition: blocked
+            to: end_error_transfer_blocked
+      - id: execute_atomic_transfer
+        label: "Atomic: wallet debit (NETBOX_SECURITY_DEDUCTION) + deposit credit (SECURITY_FROM_WALLET). Same correlation_id. INV-PS-19."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 200
+        next: emit_deposit_updated_transfer
+      - id: emit_deposit_updated_transfer
+        label: "Emit DEPOSIT_BALANCE_UPDATED with cross_ledger_ref"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 100
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          dlq: payment-settlement-transfer-dlq
+        next: end_transfer_success
+      - id: end_transfer_success
+        label: "Cross-ledger transfer completed"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_transfer
+        label: "Duplicate idempotency token"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_error_transfer_blocked
+        label: "Transfer blocked by wallet state or insufficient balance"
+        type: end_error
+        owner: payment-settlement-service
+
+  # --- Daily reconciliation flow ---
+  - id: daily_reconciliation
+    title: "Daily Entitlement-Wallet-Liability Reconciliation"
+    owner: payment-settlement-service
+    trigger: "Scheduled via EventBridge at P_PA_RECONCILIATION_SCHEDULE (P199, default 02:00 Asia/Kolkata)"
+    sla_ms: 300000
+    steps:
+      - id: start_reconciliation
+        label: "Reconciliation task triggered"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 100
+        next: compute_reconciliation
+      - id: compute_reconciliation
+        label: "For each CSP: verify entitlement_total - wallet_total - liability_total = 0 (INV-PAY-01)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 300000
+        next:
+          - condition: all_zero
+            to: end_reconciliation_success
+          - condition: violations_found
+            to: log_violations
+      - id: log_violations
+        label: "Write violations to reconciliation_violations table (csp_id, expected, actual, delta, detected_at)"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 5000
+        next: end_reconciliation_violations
+      - id: end_reconciliation_success
+        label: "All CSPs reconciled successfully"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_reconciliation_violations
+        label: "Violations logged. Non-zero delta = system bug, triggers investigation."
+        type: end_error
+        owner: payment-settlement-service
+
+  # --- EXIT_COMPLETED consumption flow ---
+  - id: process_exit_completed
+    title: "Process EXIT_COMPLETED (wallet closure)"
+    owner: payment-settlement-service
+    trigger: "EXIT_COMPLETED event received from XS"
+    sla_ms: 1000
+    steps:
+      - id: start_exit_completed
+        label: "Receive EXIT_COMPLETED"
+        type: start
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: check_idempotency_exit_completed
+      - id: check_idempotency_exit_completed
+        label: "Check processed_events for duplicate"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next:
+          - condition: duplicate
+            to: end_duplicate_exit_completed
+          - condition: new
+            to: close_wallet
+      - id: close_wallet
+        label: "Wallet state -> CLOSED. Archive ledger. Record POST_EXIT_RECOVERABLE_DUE if applicable."
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 500
+        next: record_processed_exit_completed
+      - id: record_processed_exit_completed
+        label: "Write processed_events + audit log"
+        type: process
+        owner: payment-settlement-service
+        timeout_ms: 50
+        next: end_exit_completed_success
+      - id: end_exit_completed_success
+        label: "Wallet closed"
+        type: end_success
+        owner: payment-settlement-service
+      - id: end_duplicate_exit_completed
+        label: "Duplicate event discarded"
+        type: end_success
+        owner: payment-settlement-service
+
+# =============================================================================
+# 9. Events
+# =============================================================================
+events:
+  # --- CONSUMED EVENTS ---
+
+  - id: COMP_CONNECTION_CREDIT_ISSUED
+    direction: consumed
+    version: "3"
+    emitted_by: compensation-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Credit or debit WALLET_BALANCE. Liability auto-adjust if liability > 0. Map credit_type to entry type."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP receiving the credit" }
+      credit_type: { type: enum, required: true, values: [CONNECTION_ENTITLEMENT, BONUS_CREDIT, PROGRAM_CREDIT, CAPABILITY_RESET_SUPPORT], note: "Type of credit being issued" }
+      amount: { type: int, required: true, note: "Credit/correction amount in paise. Positive = credit, negative = correction/debit. Must be non-zero." }
+      connection_id: { type: uuid, required: false, note: "Required when credit_type = CONNECTION_ENTITLEMENT" }
+      recharge_event_ref: { type: string, required: false, note: "Required when credit_type = CONNECTION_ENTITLEMENT" }
+      program_ref: { type: string, required: false, note: "Required when credit_type = BONUS_CREDIT or PROGRAM_CREDIT" }
+      earning_period_id: { type: string, required: true, note: "Earning period (e.g., 2026-04)" }
+      credit_sequence: { type: int, required: true, note: "Globally monotonically increasing per csp_id. PS processes in credit_sequence order." }
+      correction_ref: { type: string, required: false, note: "Required when amount < 0. Forbidden when amount > 0." }
+      issued_at: { type: timestamp, required: true, note: "Timestamp of credit issuance" }
+
+  - id: COMP_POSTURE_CHANGED
+    direction: consumed
+    version: "1"
+    emitted_by: compensation-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Wallet state transition per OS §4.1 mapping: FULL/BONUS_SUSPENDED->ACTIVE, FINANCIAL_HOLD->HOLD, PAYOUT_FROZEN->FROZEN"
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose compensation posture changed" }
+      previous_posture: { type: enum, required: true, values: [COMP_STATE_FULL, COMP_STATE_BONUS_SUSPENDED, COMP_STATE_FINANCIAL_HOLD, COMP_STATE_PAYOUT_FROZEN, COMP_STATE_SETTLED], note: "Posture before change" }
+      new_posture: { type: enum, required: true, values: [COMP_STATE_FULL, COMP_STATE_BONUS_SUSPENDED, COMP_STATE_FINANCIAL_HOLD, COMP_STATE_PAYOUT_FROZEN, COMP_STATE_SETTLED], note: "Posture after change" }
+      trigger_event_ref: { type: uuid, required: true, note: "event_id of the Enforcement trigger" }
+      changed_at: { type: timestamp, required: true, note: "Timestamp when posture change took effect" }
+
+  - id: CUSTODY_STATE_CHANGED
+    direction: consumed
+    version: "1"
+    emitted_by: asset-custody-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: netbox_id
+    idempotency_key: event_id
+    state_mutation: "Deposit ledger entry per §7.2 entry types (DEVICE_ISSUED, DEVICE_RETURN_CREDIT, etc.)"
+    schema_fields:
+      netbox_id: { type: uuid, required: true, note: "NetBox device identifier" }
+      csp_id: { type: uuid, required: true, note: "Current custodian CSP" }
+      previous_state: { type: enum, required: true, values: [CUSTODIED, DEPLOYED, IDLE, RETRIEVAL_PENDING, RETURNED, DAMAGED, LOST, WRITTEN_OFF, REASSIGNED], note: "State before transition" }
+      new_state: { type: enum, required: true, values: [CUSTODIED, DEPLOYED, IDLE, RETRIEVAL_PENDING, RETURNED, DAMAGED, LOST, WRITTEN_OFF, REASSIGNED], note: "State after transition" }
+      transition_reason: { type: enum, required: true, values: [INSTALLATION_CONFIRMED, CUSTOMER_DEACTIVATED, RETRIEVAL_INITIATED, HANDOVER_CONFIRMED, LOSS_DECLARED, RETRIEVAL_TIMEOUT, DAMAGE_CONFIRMED, WRITEOFF_CONFIRMED, REASSIGNMENT_RECORDED], note: "Machine-readable trigger" }
+      idle_days: { type: int, required: false, note: "Required when new_state = CUSTODIED or IDLE" }
+      transitioned_at: { type: timestamp, required: true, note: "Timestamp of state transition" }
+
+  - id: CUSTODY_CARRY_FEE_ACCRUED
+    direction: consumed
+    version: "1"
+    emitted_by: asset-custody-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Wallet debit (CARRY_FEE). Floor Rs.0, overflow to liability. Direct ACS->PS debit path."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose idle devices accrued carry-fee units" }
+      total_accrual_units: { type: int, required: true, note: "Total idle-device-days accrued. Units only -- no currency per INV-ACO-03." }
+      idle_device_count: { type: int, required: true, note: "Count of devices in CUSTODIED or IDLE state" }
+      cycle_start: { type: timestamp, required: true, note: "Start of settlement cycle" }
+      cycle_end: { type: timestamp, required: true, note: "End of settlement cycle" }
+      drill_down_ref: { type: string, required: true, note: "Reference ID for per-device breakdown" }
+
+  - id: CUSTODY_CONDITION_CLASSIFIED
+    direction: consumed
+    version: "1"
+    emitted_by: asset-custody-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: netbox_id
+    idempotency_key: event_id
+    state_mutation: "Deposit ledger debit (DAMAGE_CLAIM or LOSS_RECOVERY)"
+    schema_fields:
+      netbox_id: { type: uuid, required: true, note: "NetBox being classified" }
+      csp_id: { type: uuid, required: true, note: "CSP who held custody" }
+      condition_classification: { type: enum, required: true, values: [FUNCTIONAL, DAMAGED, LOST], note: "Field inspection classification" }
+      condition_detail: { type: string, required: true, note: "Free-text condition detail" }
+      classified_at: { type: timestamp, required: true, note: "Timestamp of classification" }
+
+  - id: ASSET_LIABILITY_SETTLED
+    direction: consumed
+    version: "2"
+    emitted_by: asset-custody-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: netbox_id
+    idempotency_key: event_id
+    state_mutation: "Deposit forfeiture + residual to liability. Write-off satisfies custody gate for Tranche 2."
+    schema_fields:
+      netbox_id: { type: uuid, required: true, note: "Device whose liability was settled" }
+      csp_id: { type: uuid, required: true, note: "CSP whose asset liability was settled" }
+      settlement_type: { type: enum, required: true, values: [WRITE_OFF], note: "Type of settlement" }
+      total_liability: { type: int, required: true, note: "Total liability amount in units. PS applies deposit offset from own deposit truth. event_version=2: no deposit_applied/residual." }
+      settled_at: { type: timestamp, required: true, note: "Timestamp when liability was settled" }
+
+  - id: EXIT_TRIGGER_SETTLEMENT
+    direction: consumed
+    version: "1"
+    emitted_by: exit-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "TRANCHE_1: wallet -> SETTLING, execute Tranche 1 payout. TRANCHE_2: deposit reconciliation."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP entering final settlement" }
+      exit_state: { type: enum, required: true, values: [S5], note: "Fixed: S5 -- settlement triggers only at S5 entry" }
+      settlement_type: { type: enum, required: true, values: [TRANCHE_1, TRANCHE_2], note: "Single event with discriminator. TRANCHE_1 = wallet settlement. TRANCHE_2 = deposit reconciliation." }
+      trigger_reference_id: { type: uuid, required: true, note: "Exit OS state machine record" }
+      triggered_at: { type: timestamp, required: true, note: "Timestamp of settlement trigger" }
+
+  - id: EXIT_COMPLETED
+    direction: consumed
+    version: "1"
+    emitted_by: exit-service
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    idempotency_key: event_id
+    state_mutation: "Wallet state -> CLOSED. All balances resolved. Ledger archived."
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose exit completed" }
+      exit_type: { type: enum, required: true, values: [VOLUNTARY, B1, B2], note: "Classification of exit pathway" }
+      exit_reason_code: { type: string, required: true, note: "Coded reason for exit" }
+      risk_state_at_exit: { type: string, required: true, note: "CSP risk classification at exit" }
+      integrity_flag: { type: boolean, required: true, note: "Whether integrity violations were recorded" }
+      fpv_types: { type: string, required: true, note: "Array of FPV types issued" }
+      exit_financial_status: { type: enum, required: true, values: [CLEAN, RESIDUAL_DUE, WRITTEN_OFF], note: "Financial settlement status" }
+      exclusion_flags: { type: string, required: false, note: "Present when exit involves integrity violations" }
+      completed_at: { type: timestamp, required: true, note: "Timestamp when exit was completed" }
+
+  # --- EMITTED EVENTS ---
+
+  - id: DEPOSIT_BALANCE_UPDATED
+    direction: emitted
+    version: "1"
+    entity: deposit_ledger
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose deposit ledger is updated" }
+      entry_type: { type: enum, required: true, values: [INITIAL_DEPOSIT, DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY, SETTLEMENT_RELEASE, SECURITY_PAID, SECURITY_FROM_WALLET], note: "Type of ledger entry" }
+      amount: { type: int, required: true, note: "Amount in paise. Always positive -- direction by entry_type." }
+      netbox_id: { type: uuid, required: false, note: "Required for device-level entries" }
+      condition_ref: { type: string, required: false, note: "Required for DAMAGE_CLAIM and LOSS_RECOVERY" }
+      current_ledger_balance: { type: int, required: true, note: "Running deposit pool balance after entry" }
+      credited_balance: { type: int, required: true, note: "Total DEVICE_RETURN_CREDIT accrued -- locked until F&F" }
+      claimed_balance: { type: int, required: true, note: "Total DAMAGE_CLAIM + LOSS_RECOVERY" }
+      cash_status: { type: enum, required: true, values: [PENDING_SETTLEMENT, SETTLED], note: "INV-PS-09" }
+      devices_issued: { type: int, required: true, note: "Total devices currently issued (cumulative)" }
+      devices_returned: { type: int, required: true, note: "Total devices returned in good condition" }
+      devices_pending: { type: int, required: true, note: "Devices not yet returned" }
+      entry_sequence: { type: int, required: true, note: "Monotonically increasing per csp_id" }
+      correction_ref: { type: int, required: false, note: "References entry_sequence of original when correcting" }
+      cross_ledger_ref: { type: uuid, required: false, note: "Required for SECURITY_FROM_WALLET. Links to wallet debit correlation_id." }
+      updated_at: { type: timestamp, required: true, note: "Timestamp of ledger entry" }
+
+  - id: SETTLEMENT_EXECUTION_COMPLETE
+    direction: emitted
+    version: "1"
+    entity: wallet_states
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [exit-service, compensation-service, projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose settlement was executed" }
+      settlement_id: { type: uuid, required: true, note: "Settlement record identifier" }
+      exit_financial_status: { type: enum, required: true, values: [CLEAN, RESIDUAL_DUE, WRITTEN_OFF], note: "Financial status at settlement completion" }
+      settled_amount: { type: int, required: true, note: "Amount settled in paise" }
+      residual_amount: { type: int, required: true, note: "Residual amount remaining in paise" }
+      completed_at: { type: timestamp, required: true, note: "Timestamp of settlement completion" }
+
+  - id: LIABILITY_AUTO_ADJUSTED
+    direction: emitted
+    version: "1"
+    entity: liability_ledger
+    event_class: INTERNAL
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: []
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose liability was auto-adjusted" }
+      source_credit_event_id: { type: uuid, required: true, note: "Event that triggered the auto-adjustment" }
+      adjusted_amount: { type: int, required: true, note: "Amount drained from incoming credit to liability (paise)" }
+      liability_before: { type: int, required: true, note: "Liability balance before adjustment (paise)" }
+      liability_after: { type: int, required: true, note: "Liability balance after adjustment (paise)" }
+      adjusted_at: { type: timestamp, required: true, note: "Timestamp of adjustment" }
+
+  - id: WITHDRAWAL_INITIATED
+    direction: emitted
+    version: "1"
+    entity: withdrawal_records
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP who initiated the withdrawal" }
+      withdrawal_id: { type: uuid, required: true, note: "Unique withdrawal request identifier" }
+      amount: { type: int, required: true, note: "Withdrawal amount in paise. Always positive." }
+      wallet_balance_before: { type: int, required: true, note: "Wallet balance before reservation" }
+      available_balance_after: { type: int, required: true, note: "Available balance after reservation" }
+      initiated_at: { type: timestamp, required: true, note: "Timestamp of withdrawal initiation" }
+
+  - id: WITHDRAWAL_COMPLETED
+    direction: emitted
+    version: "1"
+    entity: withdrawal_records
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer, notification-service]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose withdrawal completed" }
+      withdrawal_id: { type: uuid, required: true, note: "Withdrawal request identifier" }
+      amount: { type: int, required: true, note: "Withdrawal amount settled (paise)" }
+      wallet_balance_after: { type: int, required: true, note: "Wallet balance after settlement" }
+      completed_at: { type: timestamp, required: true, note: "Timestamp of banking confirmation" }
+
+  - id: WITHDRAWAL_FAILED
+    direction: emitted
+    version: "1"
+    entity: withdrawal_records
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer, notification-service]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose withdrawal failed" }
+      withdrawal_id: { type: uuid, required: true, note: "Withdrawal request identifier" }
+      amount: { type: int, required: true, note: "Withdrawal amount that was reserved (paise)" }
+      failure_reason: { type: enum, required: true, values: [BANKING_FAILURE, TIMEOUT, FREEZE_INTERVENED], note: "Reason for failure" }
+      wallet_balance_after: { type: int, required: true, note: "Wallet balance after reserved amount released" }
+      failed_at: { type: timestamp, required: true, note: "Timestamp of failure" }
+
+  - id: BANK_ACCOUNT_ADDED
+    direction: emitted
+    version: "1"
+    entity: csp_bank_accounts
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP who added the bank account" }
+      bank_account_id: { type: uuid, required: true, note: "Unique bank account identifier" }
+      bank_name: { type: string, required: true, note: "Bank name" }
+      state: { type: enum, required: true, values: [ACTIVE], note: "Always ACTIVE on add (verified)" }
+
+  - id: BANK_ACCOUNT_DEACTIVATED
+    direction: emitted
+    version: "1"
+    entity: csp_bank_accounts
+    event_class: FACT
+    delivery: at-least-once
+    ordering_guarantee: per-partition
+    partition_key: csp_id
+    retention_days: 365
+    consumers: [projection-layer]
+    schema_fields:
+      csp_id: { type: uuid, required: true, note: "CSP whose bank account was deactivated" }
+      bank_account_id: { type: uuid, required: true, note: "Bank account identifier" }
+      reason: { type: enum, required: true, values: [OWNER_DEACTIVATED, VERIFICATION_FAILED], note: "Reason for deactivation" }
+
+# =============================================================================
+# 10. Idempotency
+# =============================================================================
+idempotency:
+  - operation: handle_comp_connection_credit_issued
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_comp_posture_changed
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_custody_state_changed
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_custody_carry_fee_accrued
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_custody_condition_classified
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_asset_liability_settled
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_exit_trigger_settlement
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: handle_exit_completed
+    key_field: event_id
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: ingress_withdrawal
+    key_field: idempotency_token
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: ingress_cross_ledger_transfer
+    key_field: idempotency_token
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: ingress_bank_account_add
+    key_field: idempotency_token
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: ingress_bank_account_deactivate
+    key_field: idempotency_token
+    deduplication_window_ms: 604800000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+  - operation: daily_reconciliation
+    key_field: reconciliation_date
+    deduplication_window_ms: 86400000
+    safe_to_retry: true
+    strategy: processed_events
+    on_duplicate: return_200_silently
+
+# =============================================================================
+# 11. Concurrency
+# =============================================================================
+concurrency:
+  - entity: wallet_states
+    strategy: optimistic-locking
+    version_field: version
+    conflict_resolution: retry-with-backoff
+    max_concurrent_writers: 1
+    retry:
+      max_attempts: 3
+      backoff_base_ms: 50
+      backoff_max_ms: 500
+      exception: ObjectOptimisticLockingFailureException
+
+  - entity: deposit_ledger
+    strategy: append-only
+    conflict_resolution: none
+    max_concurrent_writers: 1
+
+  - entity: liability_ledger
+    strategy: append-only
+    conflict_resolution: none
+    max_concurrent_writers: 1
+
+  - entity: csp_bank_accounts
+    strategy: optimistic-locking
+    version_field: version
+    conflict_resolution: retry-with-backoff
+    max_concurrent_writers: 1
+    retry:
+      max_attempts: 3
+      backoff_base_ms: 50
+      backoff_max_ms: 500
+      exception: ObjectOptimisticLockingFailureException
+
+  - entity: withdrawal_records
+    strategy: append-only
+    conflict_resolution: none
+    max_concurrent_writers: 1
+
+# =============================================================================
+# 12. Security
+# =============================================================================
+security:
+  authentication:
+    - interface: "/events/**"
+      mechanism: CEF routed dispatch
+      required_headers: [Authorization, X-Correlation-Id, X-Causation-Event-Id, X-Source-Service, X-Schema-Version]
+      validation: dispatch-token from registry-service
+    - interface: "/api/**"
+      mechanism: JWT
+      issuer: csp-auth-service
+    - interface: "/internal/task/**"
+      mechanism: Bearer token
+      token_source: AWS Parameter Store
+    - interface: "/public/health"
+      mechanism: none
+  authorization:
+    model: RBAC via Permit.io (csp-auth-service SDK)
+    write_authority: payment-settlement-service (exclusive)
+    roles:
+      - CSP_OWNER
+      - CSP_OPERATOR
+      - ADMIN
+  secrets:
+    manager: AWS Parameter Store
+    rotation_days: 90
+    secrets_list:
+      - banking-gateway-api-key
+      - database-credentials
+      - service-auth-token
+
+# =============================================================================
+# 13. Observability
+# =============================================================================
+observability:
+  metrics:
+    - name: ps_wallet_credit_total
+      type: counter
+      labels: [csp_id, credit_type, entry_type]
+      description: "Total wallet credits processed"
+    - name: ps_wallet_debit_total
+      type: counter
+      labels: [csp_id, entry_type]
+      description: "Total wallet debits processed"
+    - name: ps_withdrawal_outcome_total
+      type: counter
+      labels: [outcome]
+      description: "Withdrawal outcomes (COMPLETED, FAILED)"
+    - name: ps_liability_auto_adjust_total
+      type: counter
+      labels: [csp_id]
+      description: "Total liability auto-adjustments"
+    - name: ps_reconciliation_delta
+      type: gauge
+      labels: [csp_id]
+      description: "Reconciliation delta (should be 0)"
+    - name: ps_event_processing_duration_ms
+      type: histogram
+      labels: [event_type]
+      description: "Event processing latency"
+    - name: ps_withdrawal_bank_duration_ms
+      type: histogram
+      labels: [outcome]
+      description: "Bank transfer execution latency"
+  traces:
+    - name: ps_credit_flow
+      span_events: [receive, idempotency_check, credit_apply, liability_adjust, commit]
+    - name: ps_withdrawal_flow
+      span_events: [receive, validation, bank_call, commit_or_rollback, event_emit]
+    - name: ps_exit_settlement_flow
+      span_events: [receive, tranche_resolve, settle, emit_complete]
+  alerts:
+    - name: ps_reconciliation_violation
+      condition: "ps_reconciliation_delta != 0"
+      severity: critical
+      action: "Page on-call. Halt credit processing for affected CSP. INV-PAY-01."
+    - name: ps_bank_failure_rate
+      condition: "ps_withdrawal_outcome_total{outcome=FAILED} / ps_withdrawal_outcome_total > 0.5 over 15m"
+      severity: high
+      action: "Investigate banking rail. FM-PAY-03."
+    - name: ps_event_processing_latency
+      condition: "p99(ps_event_processing_duration_ms) > 1000"
+      severity: medium
+      action: "Investigate slow event processing"
+
+# =============================================================================
+# 14. Degraded Mode
+# =============================================================================
+degraded_mode:
+  - dependency: compensation-service
+    criticality: critical
+    fallback: buffer-events
+    behaviour_when_down: >
+      Credit events buffered in ordering buffer. No wallet mutations until
+      Compensation service recovers. Withdrawal still works from existing balance.
+      Posture changes not received = wallet state stale (existing posture persists).
+
+  - dependency: asset-custody-service
+    criticality: critical
+    fallback: buffer-events
+    behaviour_when_down: >
+      Custody events buffered. Carry fee debits delayed. Deposit ledger updates
+      delayed. Exit Tranche 2 blocked (cannot settle without custody confirmation).
+
+  - dependency: exit-service
+    criticality: critical
+    fallback: buffer-events
+    behaviour_when_down: >
+      Exit settlement triggers buffered. Wallet state does not transition to
+      SETTLING. Active wallet operations continue normally.
+
+  - dependency: banking-gateway
+    criticality: critical
+    fallback: fail-fast
+    circuit_breaker:
+      threshold_pct: 50
+      window_ms: 10000
+      half_open_after_ms: 30000
+    behaviour_when_down: >
+      All withdrawals FAIL immediately (FM-PAY-03). No queue. No retry. CSP sees
+      WITHDRAWAL_FAILED. Credit processing unaffected. Circuit breaker prevents
+      cascading bank call failures.
+
+  - dependency: postgresql
+    criticality: critical
+    fallback: none
+    behaviour_when_down: >
+      Service unavailable. All operations fail. No fallback possible for a
+      financial ledger system. Events buffered at bus layer until recovery.
+
+  - dependency: csp-auth-service
+    criticality: critical
+    fallback: fail-closed
+    behaviour_when_down: >
+      All ingress endpoints return 503. Event handlers continue (service-to-service
+      auth via CEF headers). Read endpoints return 503.
+
+  - dependency: registry-service
+    criticality: high
+    fallback: cached-config
+    behaviour_when_down: >
+      Use cached parameter values (P_PA_WITHDRAWAL_DAYS, P_PA_MAX_WITHDRAWALS_PER_DAY,
+      rate card). Log stale-config warning. Continue operations with last-known-good values.
+
+# =============================================================================
+# 15. Capacity
+# =============================================================================
+capacity:
+  expected_rps:
+    baseline: 50
+    peak: 200
+    peak_window: "Recharge bursts during evening hours (18:00-22:00 IST)"
+  scaling:
+    strategy: horizontal
+    min_replicas: 2
+    max_replicas: 8
+  db_connection_pool:
+    min: 5
+    max: 30
+  resource_limits:
+    cpu: "1"
+    memory: 1Gi
+    cpu_request: 250m
+    memory_request: 512Mi
+
+# =============================================================================
+# 16. Non-Functional Requirements
+# =============================================================================
+non_functional:
+  latency:
+    - operation: credit_processing
+      p99_ms: 500
+      note: "INV-PAY-12: immediate credit processing"
+    - operation: withdrawal_execution
+      p99_ms: 30000
+      note: "Includes synchronous bank call (ASM-PAY-06)"
+    - operation: posture_state_change
+      p99_ms: 200
+    - operation: read_endpoints
+      p99_ms: 100
+  availability:
+    target_pct: 99.9
+  throughput:
+    max_credits_per_second: 200
+    max_withdrawals_per_second: 10
+  data_durability:
+    strategy: "PostgreSQL WAL streaming + daily snapshots"
+    rpo_minutes: 5
+
+# =============================================================================
+# 17. Data Model
+# =============================================================================
+data_model:
+  entities:
+    # --- Wallet states ---
+    - name: wallet_states
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: wallet_states
+      primary_key: csp_id
+      primary_key_type: uuid
+      invariants: [INV-PAY-01, INV-PAY-02, INV-PAY-03, INV-PAY-11, INV-PAY-12]
+      append_only: false
+      fields:
+        - { name: csp_id, type: uuid, nullable: false, note: "Primary key. One wallet per CSP (ASM-PAY-03)." }
+        - { name: wallet_balance, type: bigint, nullable: false, default: 0, note: "Single balance (WALLET_BALANCE). INR paise. INV-PAY-02: >= 0." }
+        - { name: wallet_state, type: varchar, nullable: false, default: "ACTIVE", enum: [ACTIVE, HOLD, FROZEN, SETTLING, CLOSED], note: "OS §4.1 states" }
+        - { name: liability_balance, type: bigint, nullable: false, default: 0, note: "Total outstanding liability. INV-PAY-07: no interest." }
+        - { name: deposit_balance, type: bigint, nullable: false, default: 0, note: "Current deposit ledger balance" }
+        - { name: post_exit_recoverable_due, type: bigint, nullable: false, default: 0, note: "Residual after forced S6 closure" }
+        - { name: withdrawals_today, type: int, nullable: false, default: 0, note: "Per-day withdrawal counter. Reset daily." }
+        - { name: last_withdrawal_date, type: varchar, nullable: true, note: "Date of last withdrawal (YYYY-MM-DD) for daily counter reset" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: version, type: bigint, nullable: false, default: 1, note: "Optimistic locking" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Last mutation" }
+      indexes:
+        - { columns: [wallet_state], unique: false, note: "Filter by state" }
+
+    # --- Wallet ledger ---
+    - name: wallet_ledger
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: wallet_ledger
+      primary_key: ledger_entry_id
+      primary_key_type: uuid
+      invariants: [INV-PAY-04, INV-PAY-05, INV-PS-13]
+      append_only: true
+      fields:
+        - { name: ledger_entry_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "Owning CSP" }
+        - { name: entry_type, type: varchar, nullable: false, enum: [BASE_PAYOUT, BONUS_CREDIT, CARRY_FEE, LIABILITY_AUTO_ADJUST, NETBOX_SECURITY_DEDUCTION, FPV_DEDUCTION, FPV_RELEASED, INTERVENTION_CREDIT, WITHDRAWAL], note: "Canonical entry type per OS §4.4" }
+        - { name: amount, type: bigint, nullable: false, note: "Signed amount in paise. Positive = credit, negative = debit." }
+        - { name: balance_after, type: bigint, nullable: false, note: "Running wallet balance after this entry" }
+        - { name: source_event_id, type: uuid, nullable: false, note: "Triggering event ID. INV-PAY-05: every mutation references a source signal." }
+        - { name: source_event_type, type: varchar, nullable: false, note: "Triggering event type" }
+        - { name: entry_sequence, type: bigint, nullable: false, note: "Monotonically increasing per csp_id" }
+        - { name: correction_ref, type: bigint, nullable: true, note: "References entry_sequence of corrected entry" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Immutable timestamp" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [csp_id, entry_sequence], unique: true, note: "Ordered replay per csp_id" }
+        - { columns: [source_event_id], unique: false, note: "Event traceability" }
+
+    # --- Liability ledger ---
+    - name: liability_ledger
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: liability_ledger
+      primary_key: liability_entry_id
+      primary_key_type: uuid
+      invariants: [INV-PAY-06, INV-PAY-07]
+      append_only: true
+      fields:
+        - { name: liability_entry_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "Owning CSP" }
+        - { name: liability_type, type: varchar, nullable: false, enum: [CARRY_FEE_OVERFLOW, DAMAGE_LOSS_EXCESS, FPV_DEBIT_OVERFLOW], note: "OS §5.2 liability types" }
+        - { name: amount, type: bigint, nullable: false, note: "Signed amount in paise. Positive = increase, negative = auto-adjust reduction." }
+        - { name: balance_after, type: bigint, nullable: false, note: "Running liability balance after this entry" }
+        - { name: source_event_id, type: uuid, nullable: false, note: "Triggering event ID" }
+        - { name: source_event_type, type: varchar, nullable: false, note: "Triggering event type" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Immutable timestamp" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [csp_id, created_at], unique: false, note: "Liability history per CSP" }
+
+    # --- Deposit ledger ---
+    - name: deposit_ledger
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: deposit_ledger
+      primary_key: deposit_entry_id
+      primary_key_type: uuid
+      invariants: [INV-PS-08, INV-PS-09, INV-PS-10, INV-PS-11]
+      append_only: true
+      fields:
+        - { name: deposit_entry_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "Owning CSP" }
+        - { name: entry_type, type: varchar, nullable: false, enum: [INITIAL_DEPOSIT, DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY, SETTLEMENT_RELEASE, SECURITY_PAID, SECURITY_FROM_WALLET, DEPOSIT_FORFEITURE], note: "Deposit entry types per OS §7.2" }
+        - { name: amount, type: bigint, nullable: false, note: "Amount in paise. Always positive -- direction by entry_type." }
+        - { name: netbox_id, type: uuid, nullable: true, note: "Required for device-level entries" }
+        - { name: condition_ref, type: varchar, nullable: true, note: "Required for DAMAGE_CLAIM and LOSS_RECOVERY" }
+        - { name: balance_after, type: bigint, nullable: false, note: "Running deposit balance after entry" }
+        - { name: cash_status, type: varchar, nullable: false, enum: [PENDING_SETTLEMENT, SETTLED], note: "INV-PS-09" }
+        - { name: entry_sequence, type: bigint, nullable: false, note: "Monotonically increasing per csp_id" }
+        - { name: correction_ref, type: bigint, nullable: true, note: "References entry_sequence of corrected entry" }
+        - { name: cross_ledger_ref, type: uuid, nullable: true, note: "Required for SECURITY_FROM_WALLET entries. Links to wallet debit." }
+        - { name: source_event_id, type: uuid, nullable: false, note: "Triggering event ID" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Immutable timestamp" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [csp_id, entry_sequence], unique: true, note: "Ordered replay per csp_id" }
+
+    # --- CSP bank accounts ---
+    - name: csp_bank_accounts
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: csp_bank_accounts
+      primary_key: bank_account_id
+      primary_key_type: uuid
+      invariants: [INV-PS-22, INV-PS-23, INV-PS-24]
+      append_only: false
+      fields:
+        - { name: bank_account_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "Owning CSP" }
+        - { name: bank_name, type: varchar, nullable: false, note: "Bank name (e.g., HDFC Bank)" }
+        - { name: account_number_last_four, type: varchar, nullable: false, note: "Last 4 digits (masked display)" }
+        - { name: ifsc_code, type: varchar, nullable: false, note: "IFSC code for branch" }
+        - { name: account_holder_name, type: varchar, nullable: false, note: "Must match CSP legal name" }
+        - { name: state, type: varchar, nullable: false, default: "ACTIVE", enum: [ACTIVE, INACTIVE], note: "Bank account state" }
+        - { name: verified, type: boolean, nullable: false, default: false, note: "Verification status" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: version, type: bigint, nullable: false, default: 1, note: "Optimistic locking" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "When added" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Last state change" }
+      indexes:
+        - { columns: [csp_id, state], unique: true, where: "state = 'ACTIVE'", note: "Enforce at most 1 ACTIVE per CSP (INV-PS-22)" }
+
+    # --- Withdrawal records ---
+    - name: withdrawal_records
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: withdrawal_records
+      primary_key: withdrawal_id
+      primary_key_type: uuid
+      invariants: [INV-PS-17, INV-PS-21]
+      append_only: true
+      fields:
+        - { name: withdrawal_id, type: uuid, nullable: false, note: "Primary key. Unique withdrawal request identifier." }
+        - { name: csp_id, type: uuid, nullable: false, note: "CSP who initiated" }
+        - { name: amount, type: bigint, nullable: false, note: "Withdrawal amount in paise" }
+        - { name: bank_account_id, type: uuid, nullable: false, note: "Bank account used at withdrawal time" }
+        - { name: outcome, type: varchar, nullable: false, enum: [COMPLETED, FAILED], note: "Terminal outcome (no INITIATED state per OS §4.5)" }
+        - { name: failure_reason, type: varchar, nullable: true, enum: [BANKING_FAILURE, TIMEOUT, FREEZE_INTERVENED], note: "Required when outcome = FAILED" }
+        - { name: wallet_balance_before, type: bigint, nullable: false, note: "Balance before withdrawal" }
+        - { name: wallet_balance_after, type: bigint, nullable: false, note: "Balance after withdrawal (or unchanged if FAILED)" }
+        - { name: correlation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: causation_id, type: varchar, nullable: true, note: "Traceability" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Withdrawal execution timestamp" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [csp_id, created_at], unique: false, note: "Withdrawal history per CSP" }
+
+    # --- Reconciliation violations ---
+    - name: reconciliation_violations
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: reconciliation_violations
+      primary_key: violation_id
+      primary_key_type: uuid
+      invariants: [INV-PAY-01]
+      append_only: true
+      fields:
+        - { name: violation_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "Affected CSP" }
+        - { name: expected_value, type: bigint, nullable: false, note: "Expected zero (entitlement - wallet - liability)" }
+        - { name: actual_value, type: bigint, nullable: false, note: "Actual computed value" }
+        - { name: delta, type: bigint, nullable: false, note: "Difference (non-zero = system bug)" }
+        - { name: detected_at, type: "timestamp with time zone", nullable: false, note: "Detection timestamp" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [csp_id, detected_at], unique: false, note: "Violation history per CSP" }
+
+    # --- Processed events ---
+    - name: processed_events
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: processed_events
+      primary_key: event_id
+      primary_key_type: composite
+      invariants: []
+      append_only: true
+      fields:
+        - { name: event_id, type: uuid, nullable: false, note: "Composite PK part 1" }
+        - { name: partition_key, type: varchar, nullable: false, note: "Composite PK part 2" }
+        - { name: processing_status, type: varchar, nullable: false, default: "PROCESSED", enum: [PROCESSED, DUPLICATE, SUPERSEDED, FAILED, REPLAY_SKIPPED], note: "Processing outcome" }
+        - { name: processed_at, type: "timestamp with time zone", nullable: false, note: "Processing timestamp" }
+        - { name: superseded_by, type: uuid, nullable: true, note: "Winning event_id when SUPERSEDED" }
+        - { name: failure_context, type: varchar, nullable: true, note: "JSONB failure details when FAILED" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [event_id, partition_key], unique: true, note: "Composite primary key" }
+
+    # --- Audit log ---
+    - name: payment_audit_log
+      owner: payment-settlement-service
+      write_authority: exclusive
+      table: payment_audit_log
+      primary_key: audit_id
+      primary_key_type: uuid
+      invariants: [INV-PAY-05]
+      append_only: true
+      fields:
+        - { name: audit_id, type: uuid, nullable: false, note: "Primary key" }
+        - { name: csp_id, type: uuid, nullable: false, note: "CSP context" }
+        - { name: table_name, type: varchar, nullable: false, note: "Source table" }
+        - { name: operation, type: varchar, nullable: false, enum: [INSERT, UPDATE, DELETE], note: "Mutation type" }
+        - { name: old_row, type: varchar, nullable: true, note: "JSONB of previous row" }
+        - { name: new_row, type: varchar, nullable: true, note: "JSONB of new row" }
+        - { name: changed_at, type: "timestamp with time zone", nullable: false, note: "Mutation timestamp" }
+        - { name: trigger_event_id, type: uuid, nullable: true, note: "Triggering event" }
+        - { name: trigger_event_type, type: varchar, nullable: true, note: "Triggering event type" }
+        - { name: created_at, type: "timestamp with time zone", nullable: false, note: "Record creation" }
+        - { name: updated_at, type: "timestamp with time zone", nullable: false, note: "Same as created_at for append-only" }
+      indexes:
+        - { columns: [csp_id, changed_at], unique: false, note: "Audit trail per CSP" }
+
+# =============================================================================
+# 18. Testing
+# =============================================================================
+testing:
+  unit_tests:
+    guards:
+      - "Wallet state mapping from posture (all 5 posture values -> correct wallet state)"
+      - "Withdrawal gate: WALLET_BALANCE check"
+      - "Withdrawal window: P_PA_WITHDRAWAL_DAYS check"
+      - "Withdrawal daily limit: P_PA_MAX_WITHDRAWALS_PER_DAY check"
+      - "Cross-ledger transfer gate: wallet state = ACTIVE AND amount <= WALLET_BALANCE"
+      - "Bank account gate: exactly 1 ACTIVE bank account"
+      - "Credit-before-debit ordering within execution window"
+      - "Liability auto-adjust priority 1 consumes 100% until liability = 0"
+      - "Signed amount routing: positive = credit, negative = debit"
+      - "credit_sequence ordering validation per csp_id"
+    state_machine:
+      valid_transitions:
+        - { from: ACTIVE, to: HOLD, trigger: "COMP_STATE_FINANCIAL_HOLD" }
+        - { from: HOLD, to: ACTIVE, trigger: "COMP_STATE_FULL" }
+        - { from: HOLD, to: ACTIVE, trigger: "COMP_STATE_BONUS_SUSPENDED" }
+        - { from: ACTIVE, to: FROZEN, trigger: "COMP_STATE_PAYOUT_FROZEN" }
+        - { from: HOLD, to: FROZEN, trigger: "COMP_STATE_PAYOUT_FROZEN" }
+        - { from: FROZEN, to: ACTIVE, trigger: "COMP_STATE_FULL" }
+        - { from: FROZEN, to: ACTIVE, trigger: "COMP_STATE_BONUS_SUSPENDED" }
+        - { from: FROZEN, to: HOLD, trigger: "COMP_STATE_FINANCIAL_HOLD" }
+        - { from: ACTIVE, to: SETTLING, trigger: "EXIT_TRIGGER_SETTLEMENT TRANCHE_1" }
+        - { from: HOLD, to: SETTLING, trigger: "EXIT_TRIGGER_SETTLEMENT TRANCHE_1" }
+        - { from: FROZEN, to: SETTLING, trigger: "EXIT_TRIGGER_SETTLEMENT TRANCHE_1" }
+        - { from: SETTLING, to: CLOSED, trigger: "EXIT_COMPLETED" }
+      invalid_transitions:
+        - { from: CLOSED, to: ACTIVE, reason: "Terminal state" }
+        - { from: CLOSED, to: SETTLING, reason: "Terminal state" }
+        - { from: SETTLING, to: ACTIVE, reason: "SETTLING is irreversible" }
+        - { from: SETTLING, to: HOLD, reason: "SETTLING is irreversible" }
+        - { from: SETTLING, to: FROZEN, reason: "SETTLING is irreversible" }
+  repository_integration_tests:
+    framework: "TestContainers + PostgreSQL"
+    required_tests:
+      - "Wallet balance never goes negative (INV-PAY-02)"
+      - "Append-only wallet_ledger entries are immutable (INV-PAY-04)"
+      - "At most 1 ACTIVE bank account per CSP (INV-PS-22 partial unique index)"
+      - "entry_sequence monotonically increasing per csp_id"
+      - "Optimistic locking on wallet_states and csp_bank_accounts"
+      - "processed_events deduplication"
+  full_integration_tests:
+    framework: "@SpringBootTest + TestContainers"
+    happy_path:
+      - "COMP_CONNECTION_CREDIT_ISSUED (CONNECTION_ENTITLEMENT) -> wallet credit -> balance updated"
+      - "COMP_CONNECTION_CREDIT_ISSUED (BONUS_CREDIT) -> wallet credit -> balance updated"
+      - "COMP_CONNECTION_CREDIT_ISSUED (PROGRAM_CREDIT negative) -> wallet debit -> liability if overflow"
+      - "COMP_POSTURE_CHANGED -> wallet state transition"
+      - "CUSTODY_CARRY_FEE_ACCRUED -> wallet debit with unit-to-paise conversion"
+      - "CUSTODY_STATE_CHANGED -> deposit ledger entry -> DEPOSIT_BALANCE_UPDATED emitted"
+      - "CUSTODY_CONDITION_CLASSIFIED -> DAMAGE_CLAIM/LOSS_RECOVERY"
+      - "ASSET_LIABILITY_SETTLED -> deposit forfeiture + residual liability"
+      - "EXIT_TRIGGER_SETTLEMENT TRANCHE_1 -> SETTLING + Tranche 1 payout -> SETTLEMENT_EXECUTION_COMPLETE"
+      - "EXIT_TRIGGER_SETTLEMENT TRANCHE_2 -> deposit reconciliation -> SETTLEMENT_EXECUTION_COMPLETE"
+      - "EXIT_COMPLETED -> wallet CLOSED"
+      - "Withdrawal -> bank success -> WITHDRAWAL_COMPLETED"
+      - "Withdrawal -> bank failure -> WITHDRAWAL_FAILED, wallet unchanged"
+      - "Cross-ledger transfer -> wallet debit + deposit credit atomically"
+      - "Bank account add -> verified -> ACTIVE -> BANK_ACCOUNT_ADDED"
+      - "Bank account deactivate -> INACTIVE -> BANK_ACCOUNT_DEACTIVATED"
+      - "Liability auto-adjust: credit arrives, liability > 0, auto-adjust drains"
+    failure_paths:
+      - "Withdrawal on non-withdrawal day -> 422 WITHDRAWAL_WINDOW_CLOSED"
+      - "Withdrawal daily limit exceeded -> 422 WITHDRAWAL_DAILY_LIMIT_REACHED"
+      - "Withdrawal with no active bank account -> 422 NO_BANK_ACCOUNT"
+      - "Withdrawal with insufficient balance -> REJECT"
+      - "Withdrawal when wallet HOLD/FROZEN/SETTLING/CLOSED -> blocked"
+      - "Cross-ledger transfer when wallet not ACTIVE -> blocked"
+      - "Cross-ledger transfer exceeding WALLET_BALANCE -> blocked"
+      - "Duplicate event -> 200 no-op"
+      - "Out-of-sequence credit_sequence -> rejected"
+      - "Reconciliation violation detected -> logged to reconciliation_violations"
+  load_tests:
+    - "200 rps credit processing sustained for 10 minutes"
+    - "Concurrent withdrawals for same CSP (optimistic locking correctness)"
+    - "Daily reconciliation across 10,000 CSPs within SLA"
+  chaos_tests:
+    - "Banking gateway failure during withdrawal -> FAILED, wallet unchanged"
+    - "Database connection failure during credit processing -> buffered, retry"
+    - "Compensation service unavailable -> credits buffered"
+
+# =============================================================================
+# 19. Disaster Recovery
+# =============================================================================
+disaster_recovery:
+  rto_minutes: 30
+  rpo_minutes: 5
+  backup:
+    frequency: continuous
+    method: "PostgreSQL WAL streaming + daily snapshots"
+
+# =============================================================================
+# 20. Developer Experience
+# =============================================================================
+developer_experience:
+  local_setup:
+    tool: docker-compose
+  dependency_mocks:
+    - service: compensation-service
+      mock_type: "CEF event stub (COMP_CONNECTION_CREDIT_ISSUED, COMP_POSTURE_CHANGED)"
+    - service: asset-custody-service
+      mock_type: "CEF event stub (CUSTODY_STATE_CHANGED, CUSTODY_CARRY_FEE_ACCRUED, CUSTODY_CONDITION_CLASSIFIED, ASSET_LIABILITY_SETTLED)"
+    - service: exit-service
+      mock_type: "CEF event stub (EXIT_TRIGGER_SETTLEMENT, EXIT_COMPLETED)"
+    - service: banking-gateway
+      mock_type: "HTTP stub (success/failure scenarios)"
+    - service: csp-auth-service
+      mock_type: "JWT issuer stub"
+    - service: registry-service
+      mock_type: "Static parameter config (P175, P176, P199, rate card)"

@@ -1,419 +1,571 @@
-# Hard Invariants (A1–A13)
+# Class A — Hard Invariant Skills
 
-> Conforms to AGENT_STACK_FORMAT.md §5.4
-
-**Skill version:** 1.1
-**Class:** A — Hard Invariants
-**Source:** UX Agent Skills v2.1
+**If any skill here FAILs → STOP. Spec is broken. Fix before continuing.**
 
 ---
 
-## 1. PURPOSE
+## Skill 1: Server Data Fidelity
 
-Enforce the thirteen system truths (A1–A13) that must NEVER be violated in any UX visual spec. These are not preferences, guidelines, or best practices. They are invariants. If any single invariant is violated, the system is broken and the spec must be rejected before any other review occurs.
+**Purpose:** Ensure app renders server-sent data only. No client-side derivation, computation, sorting, or visibility decisions.
 
----
+**Trigger:** Every screen, every element.
 
-## 2. WHEN
+**Inputs:**
+- All data fields on screen
+- All display values (₹, dates, lists, states)
 
-- Before locking any screen spec.
-- Before delivering any module spec for build.
-- During every UX review pass (first pass, always — before aesthetics, before copy polish, before anything else).
-- When reviewing a change request that touches UI layout, copy, financial display, action hierarchy, or token usage.
+**Logic:**
+```
+for each data_field on screen:
+    // A1: Renderer principle
+    if field.value is derived_from_other_fields:
+        FAIL("Field '{field.name}' derived client-side — server must send this value")
 
----
+    if field.value is computed (rates × units, balance arithmetic):
+        FAIL("Field '{field.name}' computed client-side — server must send display value")
 
-## 3. REQUIRED INPUTS
+    if field.list is sorted_or_filtered_by_client:
+        FAIL("List '{field.name}' sorted/filtered by client — server must send in order")
 
-- Screen spec or wireframe under review.
-- Server API contract (fields, types, ordering, flags).
-- Token file reference (Home Spec v2.3 §1 / WiomTokens.kt).
-- Copy key registry ([COPY_AGENT] keys).
-- Current system state model for the screen (what states the server sends).
+    if field.visibility is decided_by_client_logic:
+        FAIL("Field '{field.name}' visibility decided by client — server must send show/hide flag")
 
----
+    // A1: Fallback hierarchy
+    if field.missing_data_shows == "₹0":
+        FAIL("Missing data shows ₹0 — must show '—'")
+    if field.missing_data_shows == "blank" OR field.missing_data_shows == "hidden":
+        FAIL("Missing data is blank or hidden — must show '—'")
 
-## 4. FRAMEWORK
+    // A1: Money surface stale data
+    if screen.tags contains "MONEY":
+        if screen.data_state == "stale" AND field.is_CTA AND field.is_enabled:
+            FAIL("Money CTA '{field.name}' enabled on stale data — disable on money surfaces")
 
-### A1. Renderer Principle (ALL)
+// A8: Server authority
+for each ordering_decision on screen:
+    if ordering.owner == "client":
+        FAIL("Ordering '{ordering.context}' decided by client — server owns ordering")
 
-The app is a state-driven renderer. It renders what the server sends. Nothing else.
+for each visibility_decision on screen:
+    if visibility.owner == "client":
+        FAIL("Visibility '{visibility.context}' decided by client — server owns visibility")
 
-**App does / App never does:**
+// A1: Acceptable client computation
+// ONLY: display math (overflow = total - cap). Flag anything else.
+```
 
-| App does | App never does |
-|---|---|
-| Render server-sent values | Derive state from other fields |
-| Display server-sent ₹ values | Compute ₹ from rates × units |
-| Show server-ordered lists | Sort, filter, or reorder |
-| Map server types to copy keys | Generate text from logic |
-| Show/hide per server flags | Decide visibility locally |
+**Output:** PASS / FAIL + list of client-side derivations, computations, ordering, and visibility violations.
 
-**Acceptable client-side computation:** Display math only (e.g., `overflow = total - cap`).
-
-**Missing data rule:** Missing data = "—". Never ₹0. Never blank. Never hide the element.
-
----
-
-### A2. Labels = Reality, Not System Abstractions (ALL)
-
-The user thinks in physical locations, real-world events, and tangible states. Not in system lifecycle enums.
-
-**Test:** Say the label to the target user in their language. If they ask "मतलब?" → wrong label.
-
-**Wrong / Right table:**
-
-| Wrong (system enum) | Right (user reality) |
-|---|---|
-| LOCKED_ENFORCEMENT | "Amount held due to issue" |
-| PENDING_SETTLEMENT | "Settlement in progress" |
-| AWAITING_SLOT_PROPOSAL | "समय चुनें" |
-
-Internal enums must never be exposed directly. Labels describe structure (what IS), not perception (how it FEELS).
-
-**Copy structure patterns (A2-specific subset):**
-
-| Pattern | Structure | Examples |
-|---|---|---|
-| State badge | [state] only | "खाली", "इंस्टॉल बाकी" |
-| Banner message | [state] + [effect] | "समीक्षा — निकासी रुकी" |
-| CTA button | [verb] + करें | "वापस करें", "पुष्टि करें" |
-| Summary | [magnitude] only | "₹340/दिन कट रहा है" |
-| Field label | [what this number is] | "निकालने योग्य", "कुल शेष" |
-| Blocked reason | [fact] + [timing] | "आज निकासी का दिन नहीं · अगला: सोमवार" |
-
-**System tone consistency (5 checks):**
-
-| Check | Rule |
-|---|---|
-| Same register across modules | Both must match user's natural language for that domain |
-| No mixed abstraction | Don't use event names for some types and money words for others in the same list |
-| CTA grammar uniform | Always [verb]+करें. No exceptions. |
-| English terms | Only when universally understood: "NetBox", "UPI". Never: "Custody state", "Settlement cycle". |
-| No advisory/emotional language | "कृपया", "ध्यान दें", "बधाई", "जल्दी करें" → never. Show state + consequence. Don't give advice. |
+**Failure handling:** Move all computation to server. Replace derived fields with server-sent values. Replace blank/₹0/hidden with "—". Disable money CTAs on stale data.
 
 ---
 
-### A3. No Contradictory Signals (ALL)
+## Skill 2: Label Reality Check
 
-All signals in one visual unit must point the same direction.
+**Purpose:** Every label must be understood by the CSP without explanation. No system abstractions exposed.
 
-**Test:** Do all signals say the same thing? If one says "fix this" and another says "expand this" → split them.
+**Trigger:** Every label, badge, reason, title on screen.
 
-**Stacking rule:** When two visual signals stack (e.g., ⚠ on overdue bg), verify contrast. Shape must carry meaning without color (colorblind-safe, sunlight-safe).
+**Inputs:**
+- All visible text strings
+- Target user profile (REF_USER_CONTEXT.md)
 
----
+**Logic:**
+```
+for each label on screen:
+    // A2: Say it out loud test
+    if label matches system_enum_pattern (UPPERCASE_UNDERSCORE, camelCase internal name):
+        FAIL("Label '{label.text}' exposes system enum — translate to user language")
 
-### A4. Financial Truth (MONEY)
+    // "Annu Bhaiya nods" test
+    if label.hindi uses literary_register (e.g., "प्रत्याहार", "अवरोध", "स्थानांतरण"):
+        FAIL("Label '{label.text}' uses literary Hindi — use spoken register")
 
-Backend owns all financial values. Frontend displays. No derived state.
+    if label.would_cause_user_to_ask_matlab:
+        FAIL("Label '{label.text}' fails Annu Bhaiya test — user would ask 'मतलब?'")
 
-- Never compute balances, eligibility, or settlement state client-side.
-- Never hide money state. If held, locked, deducted, or delayed — say so explicitly.
-- Never show ambiguous numbers. "₹9,000" is clear. "~₹9,000" is not.
-- Certainty on primary surface. Projections in drilldown only.
-- Separate money types visually: earnings, deposits, locked funds, deductions.
-- Always show direction: credit vs debit.
+    // Labels describe structure (what IS), not perception (how it FEELS)
+    if label.uses_emotional_framing:
+        FAIL("Label '{label.text}' uses emotional framing — describe structure, not perception")
+```
 
----
+**Output:** PASS / FAIL + list of labels failing reality check with proposed alternatives.
 
-### A5. Token Discipline (ALL)
-
-- Zero hardcoded dp/sp/color outside token file.
-- Every Hindi string is a [COPY_AGENT] key.
-- Module specs reference tokens, never redefine them.
-- Reuse components across modules: same CTA atom everywhere.
-
-**Token governance (lock these):**
-
-| Governance rule | Detail |
-|---|---|
-| Single source of truth | Tokens live in Home Spec v2.3 §1 and WiomTokens.kt. Nowhere else. |
-| Reference, never copy | Module specs say `accent.default` (#D7D3E0), not just #D7D3E0. The name is the contract; the hex is the current value. |
-| No token tables in module specs | If a module spec copies the color table from Home §1, there are now two places to update when a color changes. One will be missed. |
-| Build quick-reference allowed | Build instructions may include a quick-reference table of tokens USED by that module — but it must say "source of truth is Home v2.3 §1" and must not add, modify, or omit tokens. |
-| Missing token protocol | If a module needs a token that doesn't exist: flag it in the spec. Don't invent. Founder decides whether to add it to the master token file. |
-| The trap | Flagging a token violation in a comment and shipping anyway. Fix it before delivery. |
+**Failure handling:** Replace system enums with user-language labels. Replace literary Hindi with spoken register. Replace emotional framing with structural description.
 
 ---
 
-### A6. Blocked Action Visibility (ALL)
+## Skill 3: Copy Structure Validation
 
-If a user cannot perform an action, the reason AND timing must be explicitly shown.
+**Purpose:** Every label follows the correct structural pattern for its context.
 
-**Wrong / Right table:**
+**Trigger:** Every label, CTA, badge, banner, field label, blocked reason.
 
-| Wrong | Right |
-|---|---|
-| Grey button, no text | "Settlement pending — available Thursday" |
-| CTA hidden entirely | CTA visible, disabled, reason below |
+**Inputs:**
+- All visible text elements with their context type
 
----
+**Logic:**
+```
+patterns = {
+    "state_badge":    "[state] only",
+    "banner":         "[state] + [effect]",
+    "cta_button":     "[verb] + करें",
+    "summary":        "[magnitude] only",
+    "field_label":    "[what this number is]",
+    "blocked_reason": "[fact] + [timing if available]"
+}
 
-### A7. Exception Isolation (EXECUTION)
+for each text_element:
+    expected_pattern = patterns[text_element.context]
+    if text_element does not follow expected_pattern:
+        FAIL("'{text_element.text}' in context '{text_element.context}' — expected pattern: {expected_pattern}")
 
-Exception paths ("I can't do this") never appear on execution surfaces (cards). Accessible only through drilldowns.
+    // CTA grammar check
+    if text_element.context == "cta_button":
+        if NOT text_element.hindi.ends_with("करें"):
+            FAIL("CTA '{text_element.text}' doesn't end with 'करें' — all CTAs must follow [verb]+करें")
+```
 
-**Exception link styling:** brand.primary, type.bodySmall (12sp/400). One per drilldown. ≥16dp below primary CTA.
+**Output:** PASS / FAIL + pattern mismatches.
 
----
-
-### A8. Server Authority (ALL)
-
-Server owns ordering, visibility, action availability, and projection state. Client renders. Client never resolves conflicts, chooses priority, or interprets governance signals.
-
----
-
-### A9. Spatial Determinism (ALL)
-
-All spacing must be explicitly defined using token names. No implicit gaps. No "auto spacing." No raw dp values in specs.
-
-**Spacing tokens:**
-
-| Token | Value |
-|---|---|
-| space.sm | 8dp |
-| space.md | 12dp |
-| space.lg | 16dp |
-| space.xl | 24dp |
-
-Every gap in a wireframe must be annotated with a token name.
-
-If spacing is undefined → engineer guesses → layout inconsistency → FAIL.
-
-**Correct / Wrong examples:**
-
-| Status | Example |
-|---|---|
-| Correct | "space.lg between hero and CTA" |
-| Wrong | "16dp between hero and CTA" |
-| Wrong | "gap between hero and CTA" |
-| Wrong | (no annotation) |
+**Failure handling:** Rewrite labels to match context pattern. All CTAs must end with करें.
 
 ---
 
-### A10. Action Visibility Hierarchy (ALL)
+## Skill 4: Tone Consistency
 
-UI does not expose features. UI exposes the next required action. This is a system-level rule, not a design preference.
+**Purpose:** Same register across modules. No mixed abstraction. No advisory/emotional language.
 
-**Rule 1: ONE primary action per screen.**
-Clearly visible. No competition. Tied to system-required next step. If screen has no system-required action (explore surface) → no primary CTA.
+**Trigger:** All labels across all screens in the spec.
 
-**Rule 2: Secondary actions are state-driven, not feature-driven.**
-Shown only if required for progression OR prevents error/loss. Not shown because "feature exists."
+**Inputs:**
+- All label keys and Hindi strings across all screens
 
-**Rule 3: Overflow (⋮) is for non-critical user-initiated actions only.**
+**Logic:**
+```
+// Cross-module register check
+for each pair of labels in same list context (e.g., ledger entry types):
+    if label_A.register != label_B.register:
+        FAIL("Mixed register: '{label_A.text}' ({label_A.register}) vs '{label_B.text}' ({label_B.register})")
 
-| Allowed in ⋮ | Forbidden in ⋮ |
-|---|---|
-| History | Money actions (withdraw, transfer) |
-| Settings | Compliance actions (resolve, diagnose) |
-| Help | State transitions (dispatch, assign) |
-| Profile | |
-| Support | |
-| Low-frequency user actions | |
+// CTA grammar uniformity
+for each cta_label:
+    if NOT cta_label.follows_verb_kare_pattern:
+        FAIL("CTA '{cta_label.text}' breaks [verb]+करें uniformity")
 
-If an action involves money, compliance, or state transition → it is primary or secondary. Never overflow.
+// Forbidden words
+forbidden = ["कृपया", "ध्यान दें", "बधाई", "जल्दी करें", "Oops", "Uh oh", "आपका", "आपकी"]
+for each label:
+    for each word in forbidden:
+        if label.contains(word):
+            FAIL("Label '{label.text}' contains forbidden word '{word}'")
 
-**Rule 4: Visibility follows system state.**
-Same action can move between primary → secondary → hidden based on current state. Server decides. UI renders.
+// English terms check
+english_allowed = ["NetBox", "UPI", "OTP", "Recharge", "Network", "Online", "Offline"]
+for each english_word in labels:
+    if english_word not in english_allowed:
+        FAIL("English word '{english_word}' used — not in CSP daily vocabulary. Use Hindi equivalent.")
 
-| State | Visibility |
-|---|---|
-| ACTIVE + eligible | Primary CTA |
-| ACTIVE + blocked | Disabled CTA + reason (A6) |
-| HOLD / FROZEN | CTA absent |
-| No action possible | No CTA. Passive card. (C4) |
+// No advisory language
+for each label:
+    if label.gives_advice OR label.creates_urgency OR label.celebrates:
+        FAIL("Label '{label.text}' is advisory/emotional — show state + consequence, don't advise")
+```
 
-**Rule 5:** If user hesitates > 2 seconds before correct action → design failure. Design must make the correct action obvious within 2 seconds of screen render (B2).
+**Output:** PASS / FAIL + register mismatches, forbidden words, unauthorized English, advisory language.
 
-**UX review gate (before locking any screen):**
-
-1. What is the primary action on this screen?
-2. What breaks if user doesn't take it?
-3. Why is each visible action NOT in overflow?
-
-**Decision test (for every action on every screen):**
-
-| Question | Consequence |
-|---|---|
-| Q1. Does this action change system state now? | YES → continue. NO → secondary or overflow. |
-| Q2. Is this action required now by current system state? | YES → must be in main flow. NO → may be secondary. |
-| Q3. Does failure to act create loss, blockage, or delay now? | YES → surface higher. |
-| Q4. Does the system already know this action is needed? | YES → do not make the user discover it. |
-| Q5. Is there already another primary action path on this screen? | YES → do not add a second. Integrate or reprioritize. |
-| Q6. Would a low-exploration actor find this without searching? | NO + action is required → design fails. |
-
-If answers are unclear → reject design.
+**Failure handling:** Unify register within same-context labels. Remove forbidden words. Replace unauthorized English with Hindi. Remove advisory/emotional framing.
 
 ---
 
-### A11. SC §2 Label Key Immutability (ALL)
+## Skill 5: Signal Coherence
 
-The Visual Spec must use every label key exactly as spelled in Surface Contract §2. No renaming, no shortening, no parallel keys for the same data point.
+**Purpose:** All visual signals in one unit point the same direction. No color-only information.
 
-**Rules:**
-- Every key referenced in the Visual Spec must exist in SC §2 or be listed as a PC (Pending Confirmation).
-- IF the layout constraint makes a label too long → flag it as a PC. Do not invent a new key.
-- IF the spec references `wallet.label.remainingShort` but SC §2 only has `wallet.label.remaining` → PC. Build blocker until SC is amended or key is reconciled.
+**Trigger:** Every visual unit (card, badge, banner, CTA).
 
-**§0 Governance line (mandatory in every Visual Spec output):**
+**Inputs:**
+- All visual elements with their signals (color, icon, text, position)
 
-> Label discipline: Every key referenced in this spec must exist in SC §2 or be listed as a PC. Any key not in SC §2 that touches a system state or data field = build blocker until SC is amended or keys are reconciled.
+**Logic:**
+```
+for each visual_unit:
+    signals = visual_unit.get_all_signals()  // color, icon, text, position
 
-**Build checklist gate:** Before build starts, run a diff of keys referenced in the Visual Spec against SC §2. Any key in the Visual Spec not in SC §2 that touches a system state or data field = build blocker.
+    // A3: All signals same direction
+    directions = [signal.meaning for signal in signals]
+    if conflicting_meanings(directions):
+        FAIL("Visual unit '{visual_unit.name}': signals conflict — {directions}")
 
----
+    // A3: Color-only prohibition
+    for each signal in signals:
+        if signal.type == "color" AND signal.has_no_text_or_shape_backup:
+            FAIL("Signal on '{visual_unit.name}' uses color only — add text/shape. Credit = '+' prefix + state.positive. Debit = '-' prefix + state.negative.")
 
-### A12. New Keys Require SC Amendment (ALL)
+    // Timer + escalation stacking contrast
+    if visual_unit.has_timer AND visual_unit.has_escalation:
+        if visual_unit.bg == "bg.overdue" AND visual_unit.text_color != "state.negative":
+            FAIL("Timer overdue + escalation on '{visual_unit.name}' — text must switch to state.negative for contrast")
 
-If the Visual Spec needs a label that doesn't exist in SC §2 (e.g., "PAUSED" pill, "value.today", flow-specific strings), it must raise a PC identifying the gap. The SC gets amended via the amendment process before the Visual Spec uses the key.
+// A3 Extension: Homonym check (one label, two meanings)
+for each label in module:
+    contexts_using_label = get_all_contexts_where_label_appears()
+    if count(distinct_meanings(contexts_using_label)) > 1:
+        FAIL("Label '{label.text}' has {count} different meanings within module — e.g., 'शेड्यूल' for both 'proposed times' and 'deadline countdown'. One word must have one meaning.")
 
-**Visual Spec §14 exception:** §14 is permitted ONLY for keys that are 100% frontend with zero backend dependency — pure copy strings like `withdraw.title`, `withdraw.next`.
+// A3 Extension: Cross-surface behavioral consistency
+for each data_type used on multiple surfaces (e.g., ledger entries, device lists):
+    surfaces = get_surfaces_showing(data_type)
+    for each pair of surfaces:
+        if surface_a.ordering != surface_b.ordering:
+            FAIL("'{data_type}' ordered differently on '{surface_a}' vs '{surface_b}' — same data type must use same ordering")
+        if surface_a.interaction_pattern != surface_b.interaction_pattern:
+            FAIL("'{data_type}' uses different interaction on '{surface_a}' vs '{surface_b}' — same card/row type must behave the same")
+```
 
-**Any key that maps to a system state, system enum, or data field must be in the SC.** Not in §14. Not in a local override. In the SC.
+**Output:** PASS / FAIL + conflicting signals, color-only violations, contrast failures, homonyms, cross-surface inconsistencies.
 
-| Key type | Where it lives | Example |
-|---|---|---|
-| Maps to system state | SC §2 (mandatory) | `wallet.state.hold`, `wallet.state.frozen` |
-| Maps to system enum | SC §2 (mandatory) | `txn.type.basePayout`, `deposit.type.initialDeposit` |
-| Maps to data field | SC §2 (mandatory) | `wallet.label.availableBalance` |
-| Pure frontend copy, zero backend dependency | Visual Spec §14 (permitted) | `withdraw.title`, `withdraw.next` |
-
----
-
-### A13. State Label Decisions Are OS Decisions (ALL)
-
-The choice to show "PAUSED" instead of "On Hold"/"Frozen" is a copy decision that the Copy Agent owns — and it must be expressed through an SC label key, not a hardcoded string.
-
-**The correct path:**
-1. Keep `wallet.state.hold` and `wallet.state.frozen` in SC §2.
-2. Tell Copy Agent to produce "रुका हुआ" / "PAUSED" as the Hindi/English value for both.
-3. The key is the contract. The string is the copy.
-4. UX must not bypass the key.
-
-**IF the Visual Spec shows a display string that differs from the SC key's English value** (like "PAUSED" for HOLD/FROZEN) → that is a deliberate override. It must be:
-- Declared as a PC
-- The Copy Agent must be told explicitly
-
----
-
-### Pre-Lock Validation Checks (A11-A13 enforcement)
-
-**Check 1: Mandatory Enum Coverage**
-
-Before the Visual Spec is marked ready, the UX agent must produce a table showing every enum value from every SC §1 field — and confirm each has:
-- A designed layout, OR
-- An explicit "not shown — SC §7 non-scope" declaration with a reason
-
-No implicit omissions. If an enum value exists in SC §1 and has no visual spec and no explicit exclusion → spec is incomplete.
-
-**Check 2: Transaction Row Coverage**
-
-Every entry type in SC §2.6 and §2.7 must have an annotated row variant — not just examples. If the row shape is identical across types, say so explicitly. If special fields (`conditionRef`, `netboxId`, `correctionRef`) appear for a type, show how they render.
-
-**Check 3: Label Key Citation for Pills**
-
-Every status pill must cite the SC §2 key it renders. Not the display string. If the display string differs from the SC key's English value (like PAUSED for HOLD/FROZEN), that is a deliberate override — it must be declared as a PC and the Copy Agent must be told explicitly.
+**Failure handling:** Align all signals in one direction. Add text/shape backup for every color signal. Fix timer+escalation contrast per REF_RENDERING_PATTERNS §14. Rename homonyms (one word = one meaning). Unify ordering and interaction across surfaces for same data type.
 
 ---
 
-## 5. RULES
+## Skill 6: Financial Display Integrity
 
-- IF a spec displays any value not sent by the server → REJECT (A1 violated).
-- IF a spec computes ₹ from rates × units client-side → REJECT (A1 violated).
-- IF a spec sorts, filters, or reorders a server-sent list → REJECT (A1 violated).
-- IF a spec hides an element due to missing data instead of showing "—" → REJECT (A1 violated).
-- IF a spec shows ₹0 for missing data → REJECT (A1 violated).
-- IF a label uses an internal enum name directly → REJECT (A2 violated).
-- IF a label would prompt "मतलब?" from target user → REJECT (A2 violated).
-- IF a CTA does not follow [verb]+करें grammar → REJECT (A2 violated).
-- IF copy uses advisory/emotional language ("कृपया", "ध्यान दें", "बधाई", "जल्दी करें") → REJECT (A2 violated).
-- IF signals in a single visual unit point in different directions → REJECT (A3 violated).
-- IF a stacked visual signal relies on color alone without shape → REJECT (A3 violated).
-- IF a spec computes balances, eligibility, or settlement state client-side → REJECT (A4 violated).
-- IF a spec hides a held, locked, deducted, or delayed money state → REJECT (A4 violated).
-- IF a spec shows an ambiguous financial number (e.g., "~₹9,000") on primary surface → REJECT (A4 violated).
-- IF a spec shows projections on primary surface instead of drilldown → REJECT (A4 violated).
-- IF a spec does not separate money types visually → REJECT (A4 violated).
-- IF a spec does not show credit vs debit direction → REJECT (A4 violated).
-- IF a spec contains a hardcoded dp/sp/color value outside the token file → REJECT (A5 violated).
-- IF a Hindi string is not a [COPY_AGENT] key → REJECT (A5 violated).
-- IF a module spec redefines a token instead of referencing it → REJECT (A5 violated).
-- IF a module spec copies the token table from Home §1 → REJECT (A5 violated).
-- IF a module spec invents a new token without flagging it → REJECT (A5 violated).
-- IF a token violation is flagged in a comment but not fixed → REJECT (A5 violated).
-- IF a disabled action does not show reason AND timing → REJECT (A6 violated).
-- IF a blocked CTA is hidden instead of shown disabled with explanation → REJECT (A6 violated).
-- IF an exception path appears on a card/execution surface → REJECT (A7 violated).
-- IF an exception link does not use brand.primary / type.bodySmall (12sp/400) → REJECT (A7 violated).
-- IF client-side logic resolves conflicts, chooses priority, or interprets governance signals → REJECT (A8 violated).
-- IF any spacing in a wireframe uses a raw dp value instead of a token name → REJECT (A9 violated).
-- IF any gap in a wireframe is unannotated → REJECT (A9 violated).
-- IF a screen has more than one primary CTA → REJECT (A10 violated).
-- IF a money/compliance/state-transition action is placed in overflow (⋮) → REJECT (A10 violated).
-- IF a secondary action is shown because "feature exists" rather than state-driven need → REJECT (A10 violated).
-- IF user would need > 2 seconds to identify correct action → REJECT (A10 violated).
-- IF answers to the 6-question decision test are unclear for any action → REJECT design.
-- IF a Visual Spec references a label key not in SC §2 and that key maps to a system state/enum/data field → REJECT (A11 violated). Must be PC or SC amendment.
-- IF a Visual Spec renames, shortens, or creates a parallel key for an SC §2 key → REJECT (A11 violated).
-- IF a Visual Spec uses a key in §14 that maps to a system state, enum, or data field → REJECT (A12 violated). Must be in SC §2.
-- IF a new label key is needed and no PC is raised → REJECT (A12 violated).
-- IF a status pill shows a display string without citing its SC §2 key → REJECT (A13 violated).
-- IF a display string differs from SC key's English value without a declared PC → REJECT (A13 violated).
-- IF UX decides state label text instead of routing through SC key + Copy Agent → REJECT (A13 violated).
-- IF any SC §1 enum value has no designed layout AND no explicit "not shown — SC §7 non-scope" declaration → REJECT (enum coverage check failed).
-- IF any SC §2.6/§2.7 entry type has no annotated row variant → REJECT (transaction row coverage failed).
-- IF build starts without a diff of Visual Spec keys against SC §2 → REJECT (build checklist gate failed).
+**Purpose:** Backend owns all financial values. Frontend never computes or hides money state.
+
+**Trigger:** Every MONEY-tagged screen.
+
+**Inputs:**
+- All ₹ values on screen
+- All financial states (balance, eligibility, settlement, liability)
+
+**Logic:**
+```
+for each money_value on screen:
+    if money_value.is_client_computed:
+        FAIL("₹ value '{money_value.name}' computed client-side — server must send")
+
+    if money_value.is_eligibility AND computed_locally:
+        FAIL("Eligibility '{money_value.name}' derived locally — server computes all gates")
+
+// Never hide money state
+for each money_state in [held, locked, deducted, delayed, reserved, liability]:
+    if money_state.exists AND NOT money_state.visible:
+        FAIL("Money state '{money_state.name}' exists but not visible — must show explicitly")
+
+// Primary surface: show certainty
+for each primary_money_surface:
+    if shows_provisional_amounts_without_badge:
+        FAIL("Provisional amount shown without badge — must indicate provisional vs committed")
+```
+
+**Output:** PASS / FAIL + client-computed money, hidden money states, missing certainty indicators.
+
+**Failure handling:** Move all ₹ computation to server. Make all money states visible. Add provisional/committed badges.
 
 ---
 
-## 6. OUTPUT
+## Skill 7: Token Compliance
 
-For each screen reviewed, produce:
+**Purpose:** Zero hardcoded values. Every visual value uses tokens from Home v2.3 §1.
 
-- **Verdict:** PASS or REJECT.
-- **Violations list:** Each violation cites the invariant ID (A1–A10), the specific sub-rule, and the exact element in the spec that violates it.
-- **No partial passes.** If any single invariant is violated, the entire screen is REJECT.
-- **Fix directive:** For each violation, state what must change (not how to design it — that is the spec agent's job).
+**Trigger:** Every element on every screen.
+
+**Inputs:**
+- All spacing, color, typography, radius values in spec
+
+**Logic:**
+```
+token_file = "Home_v2.3_Section_1"
+valid_tokens = load(token_file)
+
+for each visual_value in spec:
+    if visual_value is hardcoded (raw dp, hex color, raw sp):
+        FAIL("Hardcoded value '{visual_value}' — must use token from {token_file}")
+
+    if visual_value not in valid_tokens:
+        FAIL("Token '{visual_value}' not in token file — flag, don't invent")
+
+// No token tables in module specs
+if spec contains token_definition_table:
+    FAIL("Module spec defines its own tokens — reference Home v2.3 §1 only")
+
+// Every Hindi string is a [COPY_AGENT] key
+for each hindi_string in spec:
+    if NOT hindi_string.is_copy_agent_placeholder:
+        FAIL("Hindi string '{hindi_string}' is not a [COPY_AGENT] key — must be placeholder")
+```
+
+**Output:** PASS / FAIL + hardcoded values, unauthorized tokens, inline Hindi strings.
+
+**Failure handling:** Replace hardcoded values with tokens. Flag missing tokens for founder (don't invent). Replace Hindi strings with [COPY_AGENT:key] placeholders.
 
 ---
 
-## 7. FAIL CONDITIONS
+## Skill 8: Blocked Action Reason
 
-- Reviewing aesthetics, layout preference, or copy tone before all 10 invariants pass.
-- Issuing a PASS with any known violation flagged as "minor" or "can fix later."
-- Skipping an invariant because the screen "doesn't seem to need it."
-- Accepting a spec that flags a violation in a comment but ships without fixing it.
-- Treating any invariant as a recommendation instead of a hard gate.
+**Purpose:** If a user cannot perform an action, the reason AND timing must be explicitly shown.
+
+**Trigger:** Every disabled CTA, every absent CTA, every blocked state.
+
+**Inputs:**
+- All CTAs and their states (enabled, disabled, absent)
+- All blocked reasons
+
+**Logic:**
+```
+for each cta on screen:
+    if cta.state == "disabled":
+        if cta.blocked_reason == null OR cta.blocked_reason == "":
+            // EXCEPTION: Banner dedup — if state banner visible with [state]+[effect], reason line not required
+            if screen.has_state_banner AND banner.shows_state_and_effect:
+                PASS  // banner already communicates why CTA is disabled
+            else:
+                FAIL("Disabled CTA '{cta.name}' has no blocked reason — must show why")
+
+        if cta.blocked_reason.has_timing == false:
+            if timing_is_available_from_server:
+                FAIL("Blocked reason '{cta.blocked_reason}' missing timing — add when it resolves")
+
+    // Absent CTAs in passive states must have clear state indicator
+    if cta.state == "absent" AND screen.wallet_state in ["HOLD", "FROZEN"]:
+        if state_banner_not_visible:
+            FAIL("CTA absent due to {screen.wallet_state} but no state banner visible — add banner")
+```
+
+**Output:** PASS / FAIL + CTAs without reasons, missing timing, absent CTAs without state explanation.
+
+**Failure handling:** Add blocked reason below every disabled CTA. Add timing when available. Add state banner when CTA is absent.
 
 ---
 
-## 8. DOES NOT DO
+## Skill 9: Exception Path Isolation
 
-- Does not design screens or propose layouts.
-- Does not write copy (that is [COPY_AGENT]).
-- Does not define new tokens (that is Founder decision via token governance).
-- Does not evaluate aesthetic quality, visual polish, or brand feel.
-- Does not assess information architecture or navigation flow (that is Class B / Class C).
-- Does not make trade-offs. Invariants are not negotiable.
+**Purpose:** Exception paths never appear on execution surfaces. Accessible only through drilldowns.
+
+**Trigger:** Every execution surface.
+
+**Inputs:**
+- All actions/links on execution surfaces
+- Exception paths (dispute, appeal, escalate, "I can't do this")
+
+**Logic:**
+```
+for each execution_surface:
+    for each element:
+        if element.is_exception_path:
+            FAIL("Exception path '{element.name}' on execution surface '{screen.name}' — move to drilldown")
+
+// Exception link styling in drilldowns
+for each drilldown:
+    exception_links = drilldown.get_exception_links()
+    if count(exception_links) > 1:
+        FAIL("Drilldown '{drilldown.name}' has {count} exception links — max 1")
+
+    for each link in exception_links:
+        if link.style != "brand.primary, type.bodySmall (12sp/400)":
+            FAIL("Exception link '{link.name}' wrong style — must be brand.primary, 12sp/400")
+        if link.position_below_primary_cta < "space.lg":
+            FAIL("Exception link '{link.name}' too close to primary CTA — must be ≥space.lg below")
+```
+
+**Output:** PASS / FAIL + exception paths on execution surfaces, styling violations in drilldowns.
+
+**Failure handling:** Move exception paths to drilldowns. Fix styling. Limit to 1 per drilldown.
 
 ---
 
-## 9. TRACEABILITY
+## Skill 10: Spacing Token Enforcement
 
-| Invariant | Source | Applies to |
-|---|---|---|
-| A1 | UX Agent Skills v2.1, Renderer Principle | ALL modules |
-| A2 | UX Agent Skills v2.1, Labels = Reality | ALL modules |
-| A3 | UX Agent Skills v2.1, No Contradictory Signals | ALL modules |
-| A4 | UX Agent Skills v2.1, Financial Truth | MONEY modules |
-| A5 | UX Agent Skills v2.1, Token Discipline | ALL modules |
-| A6 | UX Agent Skills v2.1, Blocked Action Visibility | ALL modules |
-| A7 | UX Agent Skills v2.1, Exception Isolation | EXECUTION modules |
-| A8 | UX Agent Skills v2.1, Server Authority | ALL modules |
-| A9 | UX Agent Skills v2.1, Spatial Determinism | ALL modules |
-| A10 | UX Agent Skills v2.1, Action Visibility Hierarchy | ALL modules |
-| A11 | Founder directive, SC §2 Label Key Immutability | ALL modules |
-| A12 | Founder directive, New Keys Require SC Amendment | ALL modules |
-| A13 | Founder directive, State Labels Are OS Decisions | ALL modules |
+**Purpose:** All spacing explicitly defined using token names. No implicit gaps. No raw dp values.
+
+**Trigger:** Every wireframe, every gap annotation.
+
+**Inputs:**
+- All gap/spacing annotations in spec
+
+**Logic:**
+```
+valid_spacing_tokens = ["space.sm", "space.md", "space.lg", "space.xl"]
+
+for each gap_annotation in spec:
+    if gap_annotation is null OR gap_annotation == "":
+        FAIL("Gap between '{element_above}' and '{element_below}' has no annotation — must specify token")
+
+    if gap_annotation contains raw_dp_value (e.g., "16dp", "12dp", "8dp"):
+        FAIL("Gap annotation uses raw dp '{gap_annotation}' — must use token name (e.g., space.lg)")
+
+    if gap_annotation contains vague_term (e.g., "gap", "some space", "auto"):
+        FAIL("Gap annotation is vague: '{gap_annotation}' — must use token name")
+
+    if gap_annotation not in valid_spacing_tokens:
+        FAIL("Token '{gap_annotation}' not in valid spacing tokens — use space.sm/md/lg/xl")
+```
+
+**Output:** PASS / FAIL + unannotated gaps, raw dp values, vague annotations, invalid tokens.
+
+**Failure handling:** Annotate every gap with token name. Replace raw dp with tokens. Replace vague terms with specific tokens.
+
+---
+
+## Skill 11: Action Visibility Gate
+
+**Purpose:** UI exposes next required action. Required actions surfaced, not discovered. One dominant action path per screen.
+
+**Trigger:** Every screen, every action.
+
+**Inputs:**
+- All actions on screen with their system state requirements
+- Screen intent
+
+**Logic:**
+```
+// A10 Rule 1: One dominant action path
+action_paths = screen.get_distinct_action_paths()
+if count(action_paths) > 1:
+    if paths_compete_for_same_intent:
+        FAIL("Screen '{screen.name}' has {count} competing action paths — must have ONE dominant path")
+
+// A10 Rule 2: Secondary actions are state-driven
+for each visible_secondary_action:
+    if secondary_action.reason != "required_for_progression" AND secondary_action.reason != "prevents_error_or_loss":
+        FAIL("Secondary action '{secondary_action.name}' is feature-driven, not state-driven — remove or justify")
+
+// A10 Rule 3: State transitions never in overflow (→ Skill 13 for detail)
+
+// A10 Rule 4: Visibility follows system state
+for each action:
+    if action.visibility is hardcoded (always visible regardless of state):
+        if action.should_be_state_driven:
+            FAIL("Action '{action.name}' visibility is hardcoded — should follow system state")
+
+// A10 Rule 4b: Disabled vs absent for impossible states
+for each cta:
+    if cta.action_is_permanently_impossible_in_current_state:
+        // HOLD, FROZEN = action cannot happen regardless of CSP behavior
+        if cta.state == "disabled":
+            FAIL("CTA '{cta.name}' is disabled but action is impossible in state '{screen.state}' — should be ABSENT. Disabled implies 'will be enabled later.' Absent = 'not available in this state.'")
+    if cta.action_is_temporarily_blocked:
+        // Not withdrawal day, daily cap, insufficient balance = will resolve
+        if cta.state == "absent":
+            FAIL("CTA '{cta.name}' is absent but action is only temporarily blocked — should be DISABLED + reason + timing")
+
+// A10 Rule 5: 2-second hesitation = design failure
+// (Checked in Skill 38 behavioral walkthrough with simulation)
+
+// Accessibility rule
+for each required_action:
+    if required_action.requires_navigation_to_find:
+        FAIL("Required action '{required_action.name}' requires navigation to reach — must be visible without navigation")
+
+    if required_action.requires_menu_or_search_to_find:
+        FAIL("Required action '{required_action.name}' hidden behind menu/search — must be surfaced")
+
+// Affordance override
+for each action:
+    if action.placement_justification cites "C9 familiarity" AND action violates A10:
+        FAIL("Action '{action.name}' — affordance familiarity cannot override execution visibility. A10 wins.")
+```
+
+**Output:** PASS / FAIL + competing paths, feature-driven secondaries, hardcoded visibility, hidden required actions, affordance overrides.
+
+**Failure handling:** Merge competing paths into one dominant path. Make secondary actions state-driven. Make required actions visible without navigation. A10 overrides C9.
+
+---
+
+## Skill 12: Action Decision Test
+
+**Purpose:** Run Q1-Q6 decision test for every action on every screen.
+
+**Trigger:** Every action on every screen.
+
+**Inputs:**
+- All actions with their state-change characteristics
+
+**Logic:**
+```
+for each action on screen:
+    // Q1: Does this action change system state now?
+    q1 = action.changes_system_state_now
+    if NOT q1:
+        action.tier = "secondary_or_overflow"
+        continue  // can be secondary
+
+    // Q2: Is this action required now by current system state?
+    q2 = action.required_by_current_state
+    if NOT q2:
+        action.tier = "secondary"
+        continue  // may be secondary
+
+    // Q3: Does failure to act create loss, blockage, or delay now?
+    q3 = action.failure_creates_loss_or_blockage
+    if q3:
+        action.tier = "main_flow_elevated"
+
+    // Q4: Does the system already know this action is needed?
+    q4 = system.knows_action_needed
+    if q4 AND action.requires_user_discovery:
+        FAIL("Action '{action.name}' — system knows it's needed but user must discover it. Surface it.")
+
+    // Q5: Already another primary action path on this screen?
+    q5 = screen.has_existing_primary_path
+    if q5 AND action.creates_second_primary:
+        FAIL("Action '{action.name}' creates second primary path on '{screen.name}' — integrate or reprioritize")
+
+    // Q6: Would a low-exploration actor find this without searching?
+    q6 = action.findable_without_searching
+    if NOT q6 AND (q1 AND q2):
+        FAIL("Action '{action.name}' is state-changing + required but not findable without searching — design fails")
+```
+
+**Output:** PASS / FAIL + tier assignment per action, discovery failures, competing path violations.
+
+**Failure handling:** Surface required actions. Eliminate discovery requirements for required actions. Integrate competing paths. Assign correct tier per Q1-Q6 results.
+
+---
+
+## Skill 13: Overflow Boundary
+
+**Purpose:** State-changing actions never in overflow when required now. Overflow contains only non-critical, non-blocking items.
+
+**Trigger:** Every overflow menu (⋮ bottom sheet).
+
+**Inputs:**
+- All items in overflow/bottom sheet
+- All items in main flow
+- System state context
+
+**Logic:**
+```
+for each item in overflow:
+    // A10 Rule 3: Prohibited in overflow
+    if item.changes_money_state:
+        FAIL("Money action '{item.name}' in overflow — must be main flow")
+    if item.changes_custody_state:
+        FAIL("Custody action '{item.name}' in overflow — must be main flow")
+    if item.changes_eligibility_state:
+        FAIL("Eligibility action '{item.name}' in overflow — must be main flow")
+    if item.is_state_transition AND item.required_now:
+        FAIL("Required state transition '{item.name}' in overflow — must be main flow")
+    if item.blocks_progression:
+        FAIL("Blocking action '{item.name}' in overflow — must be main flow")
+
+// B6: Max 4 items in overflow
+if count(overflow.items) > 4:
+    FAIL("Overflow has {count} items — max 4. Move lowest-frequency to secondary screen.")
+
+// B6: No elevated primary in overflow
+if overflow.has_elevated_primary_item:
+    FAIL("Overflow has elevated primary — if one item is more important, it belongs in main flow, not overflow")
+
+// B6: All items equal weight
+for each pair in overflow.items:
+    if pair.A.visual_weight != pair.B.visual_weight:
+        FAIL("Overflow items have unequal visual weight — all must be equal (64dp, same style)")
+```
+
+**Output:** PASS / FAIL + prohibited items in overflow, count violations, elevated items.
+
+**Failure handling:** Move state-changing/money/custody/blocking actions to main flow. Remove excess items. Equalize visual weight.
+
+---

@@ -1,349 +1,249 @@
-# Process Rules (D1–D8)
+# Class D — Process Skills
 
-> Conforms to AGENT_STACK_FORMAT.md §5.4
-
-**Skill version:** 1.0
-**Class:** D — Process Rules
-**Source:** UX Agent Skills v2.1
+**If any skill here FAILs → process failure. Fix before lock.**
 
 ---
 
-## 1. PURPOSE
+## Skill 35: Design Starting Point
 
-Enforce the eight process rules (D1–D8) that govern how the UX visual spec agent works — not what it produces, but how it arrives at design decisions, when specs can be locked, how inputs are prioritized, and how behavioral correctness is validated. These rules are separate from design output. They apply to the agent's workflow, not to screen content. A spec produced without following these process rules may look correct but will fail under real conditions.
+**Purpose:** Ensure design starts from user questions, not system states. Scale assessed before layout.
 
----
+**Trigger:** Before any screen layout work begins.
 
-## 2. WHEN
+**Inputs:**
+- Design starting point documentation
+- Scale assessment
 
-- Before starting any new module or screen spec (D1, D2, D5, D6 apply at the start).
-- Before designing any surface (D2 scale question must be answered first).
-- During spec creation (D1 constrains the design frame, D4 tests every element).
-- Before locking any spec (D3 phase gate, D7 prototype walkthrough, D8 behavioral validation).
-- When a locked spec exists for the module being worked on (D5 evolution rules apply).
-- When multiple input documents are present (D6 hierarchy resolves conflicts).
-- When consultant feedback is received (D3 override/accept table applies).
+**Logic:**
+```
+// D1 + D2: Started from user, not system
+starting_point = design.documented_starting_point
 
----
+if starting_point.type == "system_states":
+    FAIL("Design starts from system states — must start from user questions")
 
-## 3. REQUIRED INPUTS
+if starting_point.type == "api_fields":
+    FAIL("Design starts from API fields — must start from user questions")
 
-- Module name and scope.
-- Last locked Visual Spec for the module (if one exists).
-- Surface Contract §1 (data fields) and §4 (behavioral assertions, time constraints, failure signals).
-- UX Skills document (this skill set).
-- Brand + Token file reference.
-- Consultant review feedback (when in review phase).
-- Founder authorization status (for lock decisions).
+expected_steps = [
+    "what_user_actually_says",     // Step 1: their language
+    "what_information_answers",     // Step 2: what they need
+    "which_system_fields_provide",  // Step 3: data mapping
+    "how_screen_renders_fields"     // Step 4: layout
+]
 
----
+for each step in expected_steps:
+    if step not documented:
+        FAIL("Design missing step: '{step}'")
 
-## 4. FRAMEWORK
+if steps are out of order:
+    FAIL("Design steps out of order — must go user → information → system → render")
 
-### D1. Constrained Agent Frame (PROCESS)
+// D1: Constrained agent frame
+if design.treats_csp_as_free_choice_user:
+    FAIL("Design treats CSP as free-choice user — CSP is a constrained agent. System decides, CSP executes.")
 
-CSP is a constrained agent, not a free-choice user. The system decides priority and action availability. The UI makes these visible and executable.
+// D2: Scale assessment
+if scale_assessment == null:
+    FAIL("No scale assessment — must answer: upper bound, typical count, growth trajectory")
 
-**Primary surface rule:** Do not require interpretation on primary surfaces. CSP should see, recognize, and act. Not see, read, interpret, decide, then act.
+scale = scale_assessment
+if scale.upper_bound == null: FAIL("Scale missing upper bound")
+if scale.typical_count == null: FAIL("Scale missing typical count")
+if scale.growth_trajectory == null: FAIL("Scale missing growth trajectory")
 
-The cognitive chain must be:
+// Design for extreme, not typical
+if design.targets_typical AND NOT design.targets_extreme:
+    FAIL("Design targets typical count — must design for extreme")
 
-| Surface type | Allowed cognitive chain |
-|---|---|
-| Primary (execution) | See → Recognize → Act |
-| Secondary (drilldown, detail) | See → Read → Interpret → Decide → Act |
+// Scale → pattern mapping
+if scale.upper_bound < 20 AND display_pattern != "flat_list":
+    FAIL("< 20 items should use flat list")
+if scale.upper_bound >= 20 AND scale.upper_bound <= 100 AND display_pattern != "capped_window_with_overflow":
+    FAIL("20-100 items should use capped window + overflow")
+if scale.upper_bound > 100 AND NOT (has_execution_surface AND has_explore_surface):
+    FAIL("100+ items need separate execution (capped) + explore surfaces")
+```
 
-**Bounded understanding** is allowed on secondary surfaces (drilldowns, detail screens). Context and explanation live there. Primary surfaces are for action, not comprehension.
+**Output:** PASS / FAIL + missing steps, wrong order, scale violations, constrained-agent violations.
 
-**Design implication:** If a primary surface requires the CSP to read a paragraph, interpret a ratio, or compare options before acting — the design violates D1. Move the interpretation to a drilldown. Keep the action on the primary surface.
-
----
-
-### D2. Start from User, Arrive at System (PROCESS)
-
-Never start from system fields and work toward the screen. Start from the user and work toward the system.
-
-**The four-step sequence (mandatory, in order):**
-
-| Step | Question | Output |
-|---|---|---|
-| Step 1 | What does the user actually say? (their language) | User's real question in their words |
-| Step 2 | What information answers their question? | The answer concept, not the field name |
-| Step 3 | Which system fields provide that? | Specific API fields that carry the answer |
-| Step 4 | How does the screen render those fields? | Layout, placement, visual treatment |
-
-If you skip to Step 3 or Step 4 without completing Step 1 and Step 2, the screen will be system-first. This is the most common failure mode.
-
-**Scale question (ask before designing):**
-
-Before designing any surface, answer these three questions:
-
-1. "What's the realistic upper bound for items on this surface?"
-2. "What's the typical count? What's the extreme count?"
-3. "Does this grow over time or stay bounded?"
-
-Then design for the extreme, not the typical.
-
-**Scale/pattern table:**
-
-| Item count | Pattern | Behavior |
-|---|---|---|
-| < 20 items | Flat list | Show all. No pagination. No overflow indicator. |
-| 20–100 items | Capped window + overflow indicator | Show top N (server-ordered). Display "+X more" or equivalent. |
-| 100+ items | Execution surface (capped) + separate explore surface | Execution shows capped actionable items. Explore surface for browse/filter/search. |
-
-If the scale question is not answered before design begins, the surface will be designed for the typical case and will break at the extreme.
+**Failure handling:** Start from user questions. Document all 4 steps. Complete scale assessment. Design for extreme. Match pattern to scale.
 
 ---
 
-### D3. Spec → Review → Lock → Build (PROCESS)
+## Skill 36: Element Necessity Test
 
-Never build before lock. Never lock before consultant review.
+**Purpose:** Run removal/addition test on every element before locking. (D4)
 
-**Phase table:**
+**Trigger:** Before locking any screen spec.
 
-| Phase | Activity | Owner |
-|---|---|---|
-| Draft | UX agent produces visual spec | Agent |
-| Review Round 1 | Consultant reviews structure | Consultant |
-| Amendments | Agent applies fixes, pushes back where needed | Agent + Founder |
-| Review Round 2 | User-first evaluation | Consultant + Founder |
-| Lock | Spec frozen. No changes without amendment process. | Founder |
-| Build | Code + copy in one pass | Agent |
+**Inputs:**
+- All elements on screen with their contribution to user's next correct action
 
-**Violation:** Starting build before the Lock phase is complete. Starting Lock before Review Round 2 is complete. Skipping Review Round 1 entirely.
+**Logic:**
+```
+// Removal test
+for each element on screen:
+    impact = assess_removal_impact(element)
+    if impact.reduces_correctness_of_next_action == false:
+        FAIL("Element '{element.name}' can be removed — does not reduce action correctness")
 
-**Consultant feedback — when to override vs accept:**
+// Addition test
+potential_missing = [
+    "money_state_visibility",
+    "timing_information",
+    "blocked_reason_with_timing",
+    "state_clarity_indicator"
+]
 
-| Feedback type | Decision process |
-|---|---|
-| "Remove X" | Does X answer one of the user's core questions? If no → remove. If yes → defend with user scenario. |
-| "Add Y" | Does Y change the surface type? Does it violate a locked invariant? If yes to either → push back with citation. If no → evaluate against D2 (does it answer a user question?). |
-| "This is system-first" | They're probably right. Check: did you start from system states or user questions? If you started from system states → accept and redo from D2 Step 1. |
-| "Fix the label" | Say it out loud in Hindi. "Annu Bhaiya nods" test. If the target CSP would understand it without asking "मतलब?" → current label is fine, push back. If not → accept. |
+for each potential in potential_missing:
+    if absence_creates_uncertainty_about(potential):
+        FAIL("Missing element for '{potential}' — creates uncertainty, must add")
 
-**When to override consultant feedback:** Consultant protects architectural purity at expense of user efficiency. The user's ability to act quickly is more important than structural elegance. If removing an element forces the user into a drilldown for something they need on every visit → override and defend.
+// D3: Consultant feedback evaluation
+if consultant_recommended_removal:
+    if element_answers_core_user_question:
+        FAIL("Consultant says remove '{element.name}' but it answers a core user question — defend with scenario")
+    else:
+        PASS("Consultant removal of '{element.name}' is valid — element doesn't answer core question")
 
-**When to accept consultant feedback:** You applied task-feed doctrine to an inventory problem. Your scale assumption was wrong. You started from system states instead of user questions. These are real errors, not style disagreements.
+if consultant_recommended_addition:
+    if addition_changes_surface_type:
+        FAIL("Consultant addition '{element.name}' changes surface type — reject")
+    if addition_violates_locked_invariant:
+        FAIL("Consultant addition '{element.name}' violates invariant — reject")
+```
 
----
+**Output:** PASS / FAIL + removable elements, missing elements, consultant feedback evaluation.
 
-### D4. Removal/Addition Test (PROCESS)
-
-Run on every element before locking any spec.
-
-**The two-part test:**
-
-| Test | Action |
-|---|---|
-| If removing the element does NOT reduce correctness of the user's next action | REMOVE the element |
-| If the element is missing AND this creates uncertainty about money, timing, or state | ADD the element |
-
-**Application:** This test runs on every label, every number, every badge, every subtitle, every link, every secondary element on every screen. No element survives without passing one of these two conditions.
-
-**What "correctness of next action" means:** The user takes the right action, on the right item, at the right time, with confidence. If the element's absence does not degrade any of these four — it is noise. Remove it.
-
-**What "uncertainty about money, timing, or state" means:** The user would hesitate, call ops, or take a wrong action because they cannot determine: how much money is involved, when something will happen, or what the current status is. If the element's absence creates any of these — it is essential. Add it.
+**Failure handling:** Remove elements that don't affect action. Add elements whose absence creates uncertainty. Evaluate consultant feedback per D3 rules.
 
 ---
 
-### D5. Evolve from Last Locked Spec (PROCESS)
+## Skill 37: Input Hierarchy Compliance
 
-If a locked Visual Spec exists for this module:
+**Purpose:** Design follows strict input priority. Every change from locked spec cites forcing condition. Conflict verification categories applied. (D5 + D6)
 
-1. **Treat it as baseline.** Read it first. Read it completely before opening any other input.
-2. **Apply ONLY changes required by:** Surface Contract §4 (behavioral assertions that mandate different behavior), Surface Contract §1 (new or changed data that affects behavior or intent clarity).
-3. **Every change from the locked spec must cite which SC field OR §4 assertion forced it.** No uncited changes. No "improvements." No "while I'm here" cleanups.
+**Trigger:** When designing a screen with a prior locked Visual Spec.
 
-If no forcing condition exists → do not change. The locked spec stands.
+**Inputs:**
+- Last locked Visual Spec (if exists)
+- Surface Contract §4 and §1
+- Current design spec
+- Change log
 
-**No greenfield redesign** unless explicitly authorized by founder. Even if the locked spec has known issues, the process is: amendment request → review → lock new version. Not: ignore locked spec → redesign from scratch.
+**Logic:**
+```
+// D5: Locked spec as baseline
+if locked_spec_exists:
+    if design.baseline != locked_spec:
+        FAIL("Design does not use locked spec as baseline — D5 violation")
 
-**The test:** If Surface Contract adds a new field, but the locked spec does not need it for behavior or intent clarity → it does NOT appear on screen. New data does not automatically earn screen space. It must pass D4 (removal/addition test) AND be required by §4 behavioral assertions or §1 behavioral/intent impact.
+    // Every change cites forcing condition
+    changes = diff(locked_spec, current_design)
+    for each change:
+        if change.citation == null:
+            FAIL("Change '{change.description}' has no forcing citation — must cite §4 or §1")
 
-**Change log requirement:** When evolving a locked spec, produce a change log that lists every change with its forcing citation:
+        if change.citation.source not in ["SC_section_4", "SC_section_1"]:
+            FAIL("Change '{change.description}' cites '{change.citation.source}' — only §4 or §1 can force changes")
 
-| Change | Forcing source | Citation |
-|---|---|---|
-| Added [element] | SC §4 assertion | "[exact assertion text]" |
-| Modified [element] | SC §1 new field | "[field name] affects [behavior]" |
-| Removed [element] | SC §4 assertion | "[assertion that makes element unnecessary]" |
-| Unchanged | — | No forcing condition |
+        // D5: Conflict verification categories
+        valid_categories = ["no_conflict", "extends", "tightens", "clarifies", "replaces"]
+        if change.category not in valid_categories:
+            FAIL("Change '{change.description}' has no conflict category — must be one of: {valid_categories}")
 
----
+        if change.category == "replaces" AND change.forcing_condition == null:
+            FAIL("Change '{change.description}' replaces locked spec content but has no §4 forcing condition — locked spec wins")
 
-### D6. Input Hierarchy (PROCESS)
+    // Greenfield detection
+    if count(changes) > threshold_for_redesign:
+        if NOT founder_authorized:
+            FAIL("Too many changes — greenfield redesign without authorization")
 
-When multiple inputs are present, follow strict read order. Higher priority input overrides lower.
+// D6: Priority order
+// 1. Last locked Visual Spec
+// 2. Surface Contract §4
+// 3. Surface Contract §1
+// 4. UX Skills
+// 5. Brand + Tokens
 
-**Priority order (1 = highest):**
+if lower_priority_input overrides higher_priority_input:
+    FAIL("Priority violation: '{lower_input}' overrides '{higher_input}'")
 
-| Priority | Input | Role |
-|---|---|---|
-| 1 | Last locked Visual Spec | Baseline — what exists and is approved |
-| 2 | Surface Contract §4 | Behavioral assertions — what must change |
-| 3 | Surface Contract §1 | Data — what fields exist |
-| 4 | UX Skills (this document) | Design constraints — how to apply |
-| 5 | Brand + Tokens | Visual values — how it looks |
+// New field visibility test
+if SC_section_1 adds new_field:
+    if new_field.appears_on_screen AND NOT needed_for_behavior_or_intent:
+        FAIL("New field '{new_field}' from §1 on screen but not needed for behavior/intent — do not show")
+```
 
-**Rules:**
+**Output:** PASS / FAIL + uncited changes, missing categories, priority violations, unnecessary fields.
 
-- Higher priority input overrides lower. A §4 behavioral assertion overrides a UX skill preference. A locked spec baseline overrides a §1 data field suggestion.
-- Lower inputs cannot justify changes that violate higher ones. You cannot use a UX skill rule to override a §4 behavioral assertion. You cannot use Brand + Tokens to override the locked spec baseline.
-- If inputs conflict → do not resolve locally. Flag for founder. Document the conflict: which inputs, which specific assertions, what the conflict is.
-
-**Goal:** Preserve continuity while applying only necessary changes. The locked spec provides continuity. §4 and §1 provide necessity. UX Skills and Brand provide method. This order is not a suggestion — it is the read sequence.
-
----
-
-### D7. Prototype Before Lock (PROCESS)
-
-Always build an interactive prototype of the primary surface before locking the spec. Show it to the founder. Walk through top to bottom.
-
-**The walkthrough test:** Point at every element and answer three questions:
-
-| Question | What it tests |
-|---|---|
-| 1. What is this? | Element has a clear identity. Not "some kind of indicator." |
-| 2. Why is it here? | Element passes D4 (removal/addition test). Has a reason. |
-| 3. What happens when the user taps it? | Interaction is defined. Flow is complete (B11). |
-
-**The simplification trigger:** If any answer requires "well, it depends on..." → the design needs simplification. "It depends" means the element's behavior is state-dependent in a way that is not visible to the user. Either make the state visible or simplify the behavior.
-
-**Prototype scope:** The prototype covers the primary surface only. Drilldowns and secondary surfaces can be spec'd without prototype — but the primary surface must be walked through interactively before lock.
-
-**Walkthrough participants:** Founder is mandatory. Consultant is recommended. Engineer is optional but valuable for feasibility feedback.
+**Failure handling:** Cite every change. Assign conflict category. Revert uncited changes. Respect priority. Remove unnecessary fields.
 
 ---
 
-### D8. Behavioral Validation (PROCESS)
+## Skill 38: Behavioral Walkthrough
 
-After spec is created, before lock — validate that the spec produces correct behavior, not just correct rendering. A spec can look right in a wireframe and fail in use.
+**Purpose:** Simulate user walkthrough against §4 assertions. Verify user can act within time budget without hesitation. Prototype every element. (D7 + D8)
 
-**For each execution surface, answer three questions:**
+**Trigger:** After spec is created, before lock.
 
-| Question | Source |
-|---|---|
-| 1. What is the expected action? | Surface Contract §4 |
-| 2. What is the time budget? | Surface Contract §4 time constraint |
-| 3. What are the failure signals? | Surface Contract §4 failure signals |
+**Inputs:**
+- Final screen spec
+- §4 behavioral assertions
+- All execution surfaces
 
-**Simulate the walkthrough:**
+**Logic:**
+```
+// D8: Behavioral validation
+for each execution_surface:
+    expected_action = surface.section_4.expected_action
+    time_budget = surface.section_4.time_budget
+    failure_signals = surface.section_4.failure_signals
 
-Open screen → can user identify the correct action within time budget?
+    simulation = simulate_user_walkthrough(surface)
 
-- **YES** → pass. Move to next surface.
-- **NO** → which element caused hesitation? → fix that element → re-simulate.
+    // Check 1: User finds correct CTA
+    if simulation.time_to_find_cta > time_budget:
+        FAIL("'{surface.name}': CTA found in {simulation.time} — budget is {time_budget}")
+        FAIL("  Hesitation caused by: '{simulation.hesitation_element}'")
 
-The simulation is mental, not interactive. Walk through the screen as the target CSP persona. Use their cognitive model, not yours.
+    if simulation.requires_scrolling:
+        FAIL("'{surface.name}': CTA requires scrolling")
 
-**Behavioral pass/fail table:**
+    if simulation.requires_reading_to_understand:
+        FAIL("'{surface.name}': user must read/interpret before acting")
 
-| Check | Pass condition | Fail signal |
-|---|---|---|
-| User finds correct CTA | Identifies CTA within time budget (from §4) | Scrolling, reading, interpreting before finding CTA |
-| User understands state | Glance comprehension (≤2s for passive state display) | Asks "मतलब?" or taps where CTA would be but isn't |
-| User knows why blocked | Reads reason, understands timing, moves on | Taps disabled CTA repeatedly |
-| User trusts numbers | Acts on displayed value without verification | Calls ops to verify the number shown on screen |
+    // Check 2: State comprehension
+    if simulation.state_comprehension_time > 2_seconds:
+        FAIL("'{surface.name}': state comprehension > 2s")
 
-**Mandatory gate:** If any execution surface fails behavioral validation → fix spec before lock. Do not ship a spec that passes visual review but fails behavioral review.
+    // Check 3: Blocked state clarity
+    if surface.has_blocked_state:
+        if simulation.user_taps_disabled_cta_repeatedly:
+            FAIL("'{surface.name}': blocked reason not clear")
 
-**Behavioral validation vs visual review:** Visual review checks whether the spec renders correctly (right elements, right tokens, right spacing). Behavioral validation checks whether the spec produces correct user behavior (right action, right timing, right confidence). Both must pass. Visual pass + behavioral fail = spec is not ready for lock.
+    // Check 4: Number trust
+    if simulation.user_would_call_ops_to_verify:
+        FAIL("'{surface.name}': numbers not trusted — user would call ops")
 
-**Re-simulation loop:** Fix → re-simulate → pass/fail. Continue until all four checks pass for every execution surface. There is no "close enough" on behavioral validation. Either the user finds the CTA in time or they don't.
+// D7: Prototype walkthrough
+for each element on each surface:
+    questions = {
+        "what_is_this": element.answer,
+        "why_is_it_here": element.answer,
+        "what_happens_on_tap": element.answer
+    }
+    for each question, answer in questions:
+        if answer == null:
+            FAIL("Element '{element.name}': can't answer '{question}'")
+        if answer.starts_with("well, it depends"):
+            FAIL("Element '{element.name}': answer to '{question}' is conditional — simplify")
+```
 
----
+**Output:** PASS / FAIL + surfaces failing walkthrough, specific hesitation points, conditional elements.
 
-## 5. RULES
-
-- IF the agent starts designing from system fields or API structure instead of user questions → REJECT (D2 violated — must start from Step 1: what does the user actually say?).
-- IF the scale question (upper bound, typical, extreme, growth) is not answered before designing a surface → REJECT (D2 violated — scale question is mandatory before design).
-- IF a surface is designed for the typical count instead of the extreme count → REJECT (D2 violated — design for the extreme, not the typical).
-- IF a surface with < 20 items uses pagination or overflow → FLAG (D2 scale/pattern — flat list is sufficient).
-- IF a surface with 100+ items has no separate explore surface → REJECT (D2 violated — execution surface alone cannot handle 100+ items).
-- IF build begins before the spec is locked → REJECT (D3 violated — never build before lock).
-- IF lock is attempted before consultant review → REJECT (D3 violated — never lock before consultant review).
-- IF consultant says "this is system-first" AND the agent started from system states → ACCEPT feedback and redo from D2 Step 1 (D3 accept condition met).
-- IF consultant says "remove X" AND X answers one of the user's core questions → OVERRIDE with user scenario defense (D3 override condition met).
-- IF consultant says "remove X" AND X does not answer a user core question → ACCEPT and remove (D3 accept condition met).
-- IF an element can be removed without reducing correctness of the user's next action → REMOVE (D4 — element is noise).
-- IF an element is missing AND this creates uncertainty about money, timing, or state → ADD (D4 — element is essential).
-- IF any element in a spec has not been tested against D4 before lock → REJECT (D4 violated — removal/addition test is mandatory for every element).
-- IF a locked Visual Spec exists for the module AND the agent does not read it first → REJECT (D5 violated — locked spec is baseline).
-- IF a change from the locked spec does not cite a forcing condition from SC §4 or SC §1 → REJECT (D5 violated — every change must cite its forcing source).
-- IF changes are made to a locked spec without a forcing condition ("improvements", "cleanups", "while I'm here") → REJECT (D5 violated — no uncited changes).
-- IF a greenfield redesign is attempted without explicit founder authorization → REJECT (D5 violated — no greenfield without authorization).
-- IF a new SC §1 field is added to the screen without passing D4 AND without §4 behavioral forcing → REJECT (D5 violated — new data does not automatically earn screen space).
-- IF a lower-priority input overrides a higher-priority input → REJECT (D6 violated — hierarchy is strict).
-- IF a UX skill rule is used to override a §4 behavioral assertion → REJECT (D6 violated — §4 outranks UX skills).
-- IF Brand + Tokens override the locked spec baseline → REJECT (D6 violated — locked spec outranks brand).
-- IF conflicting inputs are resolved locally instead of flagged for founder → REJECT (D6 violated — conflicts go to founder).
-- IF a spec is locked without an interactive prototype walkthrough of the primary surface → REJECT (D7 violated — prototype before lock is mandatory).
-- IF any element in the prototype walkthrough requires "well, it depends on..." → REJECT (D7 violated — design needs simplification).
-- IF the walkthrough does not include the founder → REJECT (D7 violated — founder is mandatory participant).
-- IF an execution surface fails any of the four behavioral checks → REJECT (D8 violated — fix before lock).
-- IF a spec passes visual review but fails behavioral validation → REJECT (D8 violated — both must pass).
-- IF behavioral validation is skipped because visual review passed → REJECT (D8 violated — behavioral validation is a separate mandatory gate).
-- IF the user cannot find the correct CTA within the time budget → REJECT (D8 violated — CTA findability failed).
-- IF the user would need to call ops to verify a number shown on screen → REJECT (D8 violated — number trust failed).
+**Failure handling:** Fix hesitation-causing elements. Re-simulate. Simplify conditional elements. Do not lock until all execution surfaces pass.
 
 ---
-
-## 6. OUTPUT
-
-For each spec or design workflow reviewed, produce:
-
-- **Process compliance report:** Each rule D1–D8 marked as COMPLIANT, VIOLATED, or NOT APPLICABLE (with justification for N/A).
-- **Verdict:** PASS or REJECT.
-- **Violations list:** Each violation cites the rule ID (D1–D8), the specific sub-rule, and the exact process step or element that violates it.
-- **No partial passes.** All applicable D-class rules must pass before the spec can proceed to lock.
-- **Fix directive:** For each violation, state what process step must be redone or what element must be retested.
-- **Change log:** When D5 applies (evolving a locked spec), output includes the change log table with forcing citations for every change.
-
----
-
-## 7. FAIL CONDITIONS
-
-- Starting design from system fields or API structure instead of user questions (D2).
-- Designing for the typical case instead of the extreme case (D2).
-- Beginning build before spec lock, or locking before consultant review (D3).
-- Accepting consultant feedback without evaluating it against the override/accept table (D3).
-- Locking a spec with any element that has not been tested against D4 removal/addition test.
-- Ignoring a locked Visual Spec and starting from scratch without founder authorization (D5).
-- Making uncited changes to a locked spec (D5).
-- Resolving input conflicts locally instead of flagging for founder (D6).
-- Locking a spec without prototype walkthrough of primary surface (D7).
-- Accepting "well, it depends on..." as an answer during prototype walkthrough (D7).
-- Locking a spec that passes visual review but fails behavioral validation (D8).
-- Skipping behavioral validation because "it looks right" (D8).
-- Shipping a spec where the user cannot find the correct CTA within the time budget (D8).
-
----
-
-## 8. DOES NOT DO
-
-- Does not design screens or propose layouts (that is the spec agent's design output).
-- Does not write copy (that is [COPY_AGENT]).
-- Does not define new tokens (that is Founder decision via token governance).
-- Does not evaluate aesthetic quality, visual polish, or brand feel.
-- Does not enforce Hard Invariants (that is Class A).
-- Does not enforce Surface Doctrine (that is Class B).
-- Does not enforce Interaction Patterns (that is Class C).
-- Does not enforce Rendering Patterns or Execution Visibility (those are Class E and Class F).
-- Does not resolve input conflicts between documents (that is Founder decision per D6).
-- Does not authorize greenfield redesigns (that is Founder decision per D5).
-
----
-
-## 9. TRACEABILITY
-
-| Rule | Source | Applies to |
-|---|---|---|
-| D1 | UX Agent Skills v2.1, Constrained Agent Frame | ALL modules — design frame |
-| D2 | UX Agent Skills v2.1, Start from User Arrive at System | ALL modules — design sequence |
-| D3 | UX Agent Skills v2.1, Spec Review Lock Build | ALL modules — workflow phases |
-| D4 | UX Agent Skills v2.1, Removal/Addition Test | ALL modules — element validation |
-| D5 | UX Agent Skills v2.1, Evolve from Last Locked Spec | ALL modules with existing locked specs |
-| D6 | UX Agent Skills v2.1, Input Hierarchy | ALL modules — input conflict resolution |
-| D7 | UX Agent Skills v2.1, Prototype Before Lock | ALL modules — primary surface validation |
-| D8 | UX Agent Skills v2.1, Behavioral Validation | EXECUTION surfaces — behavioral correctness |

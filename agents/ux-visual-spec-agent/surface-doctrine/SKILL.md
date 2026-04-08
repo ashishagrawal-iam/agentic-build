@@ -1,573 +1,636 @@
-# Surface Doctrine (B1–B20)
+# Class B — Surface Doctrine Skills
 
-> Conforms to AGENT_STACK_FORMAT.md §5.4
-
-**Skill version:** 1.0
-**Class:** B — Surface Doctrine
-**Source:** UX Agent Skills v2.1
+**If any skill here FAILs → spec has architectural issues. Fix ALL before proceeding to Class C.**
 
 ---
 
-## 1. PURPOSE
+## Skill 14: Surface Classification Gate
 
-Enforce the twenty surface-doctrine rules (B1–B20) that govern how screens are classified, structured, laid out, completed, and spaced based on their surface type. These rules depend on whether a surface is Execution, Explore, or Hybrid. Wrong surface architecture = redesign required. No screen spec may be locked until all applicable B-class rules pass.
+**Purpose:** Every screen has exactly one surface type, one stated intent, and correct endpoint mapping.
 
----
+**Trigger:** Before any layout work begins on any screen.
 
-## 2. WHEN
+**Inputs:**
+- Screen name and purpose
 
-- Before designing any screen (classify surface type first — B1).
-- During layout and structure decisions for every screen.
-- Before locking any screen spec (completeness checks B11–B16, spacing checks B17–B20).
-- When reviewing a change request that alters screen structure, CTA placement, navigation, or surface intent.
-- When a new CTA is added to any surface (triggers B6 channel check and B15 expansion loop).
+**Logic:**
+```
+// B1: Classify first
+if screen.surface_type not in ["execution", "explore", "hybrid"]:
+    FAIL("Screen '{screen.name}' has no surface classification — classify before designing")
 
----
+// B1: Intent lock
+if screen.intent == null OR screen.intent == "":
+    FAIL("Screen '{screen.name}' has no stated intent — must state ONE intent before layout")
 
-## 3. REQUIRED INPUTS
+if screen.intent contains "AND" or describes multiple jobs:
+    FAIL("Screen '{screen.name}' intent '{screen.intent}' has multiple jobs — one intent per screen")
 
-- Screen spec or wireframe under review.
-- Surface intent statement (one-line intent per B1).
-- Server API contract (fields, types, ordering, flags, eligibility).
-- Token file reference (Home Spec v2.3 §1 / WiomTokens.kt).
-- All CTA definitions for the screen.
-- All data sections and their possible states.
-- Navigation map (entry points, exit paths, back behavior).
+// B1: Surface type validation
+if screen.surface_type == "execution":
+    forbidden = ["grouping", "filtering", "comparison", "analytics", "strategy_selection"]
+    for each feature in forbidden:
+        if screen.has(feature):
+            FAIL("Execution surface '{screen.name}' has forbidden feature: {feature}")
 
----
+// B1: Identifier search exception
+if screen.surface_type == "execution" AND screen.has_search:
+    if search.type != "identifier_lookup":
+        FAIL("Search on execution surface '{screen.name}' is not identifier lookup — category/browse search = explore only")
 
-## 4. FRAMEWORK
+// B1: Hybrid negative test
+if screen.surface_type == "hybrid":
+    hybrid_violations = ["compare_items", "choose_between_strategies", "interpret_ratios",
+                        "read_explanation_before_deciding", "multi_step_selection_before_action"]
+    for each violation in hybrid_violations:
+        if screen.requires(violation):
+            FAIL("Screen '{screen.name}' classified hybrid but requires '{violation}' — reclassify as explore")
 
-### B1. Classify First, Design Second (ALL)
+// B8: Separate changing from stable
+if screen.surface_type == "execution":
+    for each data_element:
+        if data_element.is_stable AND data_element.on_primary_surface:
+            FAIL("Stable data '{data_element.name}' on execution surface — move to explore/secondary")
 
-Every surface has exactly one job. Classify before any layout work begins.
+// B9: Endpoint ≠ screen
+if screen.maps_1_to_1_to_api_endpoint:
+    // Not necessarily wrong, but flag for review
+    if multiple_endpoints_serve_same_user_intent:
+        FAIL("Screen '{screen.name}' maps 1:1 to endpoint — consider combining per user intent (B9)")
 
-**Job / Type / Allowed / Forbidden:**
+// Ordering convention check (ecosystem expectation)
+for each list_element on screen:
+    if list_element.data_type in ["financial_ledger", "transaction_history", "withdrawal_history", "deposit_ledger"]:
+        if list_element.ordering != "latest_first":
+            FLAG("List '{list_element.name}' on '{screen.name}' is not latest-first — every Indian financial app (GPay, PhonePe, Paytm) uses latest-first. Server ordering likely wrong. FLAG as server-side issue.")
+    // Note: FLAG not FAIL — client cannot override server (A8). But server should be informed.
+```
 
-| Job | Type | Allowed | Forbidden |
-|---|---|---|---|
-| Act on next item | Execution | Flat list, server order, CTAs, cap, identifier search | Grouping, filtering, comparison, analytics |
-| Understand what I have | Explore | Distribution, filters, search, grouping | Primary CTAs competing |
-| See problem + act | Hybrid | Focused breakdown + contextual CTAs | Analytics, strategy selection |
+**Output:** PASS / FAIL / FLAG + missing classification, multiple intents, forbidden features, wrong surface type, ordering convention violations.
 
-**Intent lock:** Every screen must state its ONE intent before any layout work. Not "decision surface" — the specific intent. Example: "Intent: Withdraw funds, Allowed actions: [Withdraw only]". Surface type is a category. Intent is the contract. If you can't write a one-line intent → the screen is doing too many things.
-
-**Search on execution surfaces:** Allowed ONLY for direct identifier lookup (e.g., NB# search when user already knows which item). This is still execution. Category filtering and browse-style search = explore only.
-
-**Hybrid surface boundary — negative test.** If the user must do ANY of these, it's explore, not hybrid:
-
-- Compare items against each other
-- Choose between multiple strategies
-- Interpret ratios or distributions
-- Read an explanation before deciding
-- Navigate a multi-step selection before reaching an action
-
-**Cap ownership rule:**
-
-| What | Owner | Detail |
-|---|---|---|
-| Which items are actionable | Server | Sends ordered actionable_items |
-| What order they appear in | Server | Priority by urgency, cost, SLA |
-| Which one gets focus | Server | Marks is_primary_focus = true |
-| How many to render | Client | Caps at N |
-| Overflow count | Client | total - cap = display math, not business logic |
-
-**DO/KNOW test:** DO something → execution. KNOW something → explore. Both → separate or tightly-scoped hybrid.
-
----
-
-### B2. 2-Second Test (EXECUTION)
-
-Within 2 seconds of opening an execution surface, the user must know:
-
-1. **Total impact** — magnitude of the problem.
-2. **First action** — what to do next.
-3. **Urgency** — urgent or calm.
-
-If any requires scrolling, reading, or interpreting → surface fails.
-
-**Inline failure signals:** Visual spec must carry §4 failure signals inline with the screen they apply to — not in a compliance table at the bottom. The designer must see "CSP hesitates > 3 sec before CTA" while designing the CTA placement, not in an appendix they'll skip.
+**Failure handling:** Classify surface type. State one intent. Remove forbidden features from execution surfaces. Reclassify hybrid → explore if negative test triggers. Combine endpoints per user intent. For ordering FLAG: raise to backend team — client does not override, but convention should be latest-first.
 
 ---
 
-### B3. Layout Hierarchy (EXECUTION)
+## Skill 15: 2-Second Scan
 
-Top → What is wrong (summary, magnitude).
-Middle → What to fix (action cards).
-Bottom → What else (links, navigation).
+**Purpose:** CSP can answer the screen's primary question within 2 seconds. Layout follows problem → fix → everything else.
 
-**Hard rule:** Nothing between summary and first actionable item. Links always bottom.
+**Trigger:** Every execution surface.
 
----
+**Inputs:**
+- Screen layout with all elements
+- Screen's primary question
 
-### B4. Decision Compression (EXECUTION)
+**Logic:**
+```
+// B2: 2-second test
+primary_question = screen.intent
+answer_element = screen.get_element_that_answers(primary_question)
 
-Show the answer, not the data. Max 1–2 numbers on primary surface. Every visible number must lead to action in one step. If user must synthesize multiple numbers to reach a decision → system failed.
+if answer_element == null:
+    FAIL("Screen '{screen.name}' has no element answering its primary question '{primary_question}'")
 
-**Entry-point parity:** Same action may appear in multiple contexts IF all three conditions hold:
+if answer_element.position != "above_fold":
+    FAIL("Answer to '{primary_question}' is below fold on '{screen.name}' — must be visible immediately")
 
-1. **Same component** — identical CTA atom, same visual treatment.
-2. **Same server call** — identical API endpoint and payload.
-3. **No logic duplication** — one action handler, multiple triggers.
+// B2: Inline failure signals
+for each section_4_failure_signal:
+    if failure_signal.location == "appendix" OR failure_signal.location == "separate_table":
+        FAIL("Failure signal '{failure_signal.name}' is in appendix — must be inline with the screen it applies to")
 
-If any differ → it's a parallel path, not entry-point parity. Reject it. This protects contextual acceleration.
+// B3: Layout hierarchy
+layout_order = screen.get_vertical_order()
+expected = ["summary/magnitude", "action_cards", "links/navigation"]
+if layout_order[0].type not in ["summary", "magnitude", "problem_statement"]:
+    FAIL("Top of screen '{screen.name}' is not summary/problem — must follow: problem → fix → everything else")
 
----
+elements_between_summary_and_first_card = screen.get_elements_between("summary", "first_actionable")
+for each element in elements_between_summary_and_first_card:
+    if element.type in ["link", "navigation", "informational_block"]:
+        FAIL("'{element.name}' between summary and first card on '{screen.name}' — nothing between summary and first actionable item")
+```
 
-### B5. Header System (ALL)
+**Output:** PASS / FAIL + answer not visible, wrong layout order, elements between summary and cards, failure signals in appendix.
 
-One question per header.
-
-| Screen type | Question | Answer |
-|---|---|---|
-| Home | "Who am I?" | CSP name + badge |
-| Module | "Where am I?" | Section name + ⋮ |
-| Flow | "What am I doing?" | ‹ back + title |
-
-**Rules:**
-
-- No CSP name outside Home.
-- ⋮ on modules only.
-- Max: 1 text + 1 action.
-
----
-
-### B6. Action Channel Architecture (EXECUTION)
-
-Actions are separated by impact, not by initiator. The split is NOT "system vs user." The split is "state-changing vs non-critical."
-
-**Main Flow (Primary Channel)** — Contains ALL actions that:
-
-- Change system state
-- Affect money
-- Require immediate decision
-- Block progression
-
-**Main flow examples:**
-
-| Action | Why main flow |
-|---|---|
-| Device return (system-driven) | Changes custody state |
-| Device return (customer-driven) | Changes custody state |
-| Restore resolution | Changes lifecycle state |
-| Dispatch | Changes task state |
-| Withdrawal | Money action |
-
-**Invariant:** If an action changes system state now, it must be visible in the main flow. Never overflow.
-
-**Secondary Channel (⋮ Bottom Sheet)** — Contains ONLY actions that:
-
-- Do NOT change system state immediately
-- Are optional or exploratory
-- Do not block execution
-
-**Secondary channel examples:**
-
-| Action | Why secondary |
-|---|---|
-| Inventory browsing | Explore, no state change |
-| Request/order | Initiates process, doesn't change state NOW |
-| Batch operations | Convenience grouping |
-| History/logs | Read-only |
-
-**Header ⋮ placement:**
-
-- Right-aligned in header bar.
-- Icon + short label (≤4 chars) for low-exploration personas.
-- Neutral color (text.onBrand or muted) — NOT brand.primary.
-- Visual weight ≤ 24dp height — must not compete with summary or cards.
-- No badge, no dot, no count overlay — it's access, not notification.
-
-**Bottom sheet rules:**
-
-- Max 4 items.
-- If future needs push beyond 4 → move lowest-frequency to secondary screen. Never expand past 4.
-- Each item: icon + label + subtitle. Must look tappable.
-- Each item conditionally visible per server-sent eligibility flags.
-- No additions without founder approval.
-- No elevated primary item — all sheet items are equal.
-
-**Prohibition:** No state-changing action in bottom sheet. No parallel primary paths. No ambiguity in where an action lives.
-
-**The test:** "If this action changes system state NOW, is it in the main flow?" If no → violation.
-
-**One-line lock:** "The split is not who initiates. The split is what the action does."
-
-**Dynamic Visibility:**
-
-| Action | Default state → placement | Triggered state → placement |
-|---|---|---|
-| Add to deposit | No issuance blocked → overflow | Issuance blocked for insufficient deposit → main flow |
-| Accept return | No pending return → hidden | Pending return exists → main flow card |
-| Inventory | Routine → overflow | Never becomes primary unless system requires inventory review |
-
-Visibility is state-driven, not feature-driven. Server sends the state. UI reflects it.
-
-**Context Binding:** Actions must appear where the decision is made. Wrong: Device return state in feed, acceptance in global menu. Right: Pending return card in feed with accept CTA. Overflow is allowed only when context is not critical to the action.
+**Failure handling:** Move answer element above fold. Reorder: problem → fix → everything else. Remove elements between summary and first card. Move failure signals inline.
 
 ---
 
-### B7. Visual Weight = Information Encoding (EXECUTION)
+## Skill 16: Number Density Check
 
-Visual weight encodes information. It is not decoration.
+**Purpose:** Max 1-2 numbers on primary surface. Every number leads to action in one step.
 
-**Signal / Encoding:**
+**Trigger:** Every execution and decision surface. **NOT glance surfaces** (where each number is a separate self-contained answer — e.g., Assurance Strip's 4 chips).
 
-| Signal | Encoding |
-|---|---|
-| Item height | Tall = needs attention. Short = fine. |
-| Accent color | Warm = cost. Alert = act now. Neutral = no urgency. |
-| Background tint | One item highlighted = "this one first". |
-| Content line presence | Cost line visible = "this is costing you." Absent = "this is fine." |
+**Inputs:**
+- All visible numbers on primary surface
+- Surface type (execution/decision/glance)
 
-**Rules:**
+**Logic:**
+```
+// EXEMPTION: Glance surfaces where each number is a self-contained answer
+if screen.surface_type == "glance" AND each_number.is_self_contained_answer:
+    PASS  // 4 chips with 4 separate answers ≠ 4 competing numbers
 
-- Equal importance = equal visual weight (2×2 chip grid, not mixed sizes).
-- Accent maps to decision-relevance (can you act?), not state severity (how bad?).
-- Never normalize heights or visual weight — the inconsistency IS the information.
+// B4: Decision compression (execution/decision surfaces only)
+numbers = screen.get_visible_numbers_on_primary()
+if count(numbers) > 2:
+    FAIL("Screen '{screen.name}' has {count} numbers on primary — max 2")
 
----
+for each number in numbers:
+    if NOT number.leads_to_action_in_one_step:
+        FAIL("Number '{number.name}' doesn't lead to action in one step — user must synthesize → system failed")
 
-### B8. Separate Changing from Stable (EXECUTION)
+// B4: Entry-point parity
+for each action_available_in_multiple_contexts:
+    if NOT same_component:
+        FAIL("Action '{action.name}' — different component in different contexts. Must be identical CTA atom.")
+    if NOT same_server_call:
+        FAIL("Action '{action.name}' — different API call in different contexts. Must be same endpoint + payload.")
+    if has_logic_duplication:
+        FAIL("Action '{action.name}' — duplicated logic. Must be one handler, multiple triggers.")
+```
 
-Execution surfaces show what's changing. Stable information → secondary/explore surfaces.
+**Output:** PASS / FAIL + number count, numbers not leading to action, parity violations.
 
-**Example:** 870 DEPLOYED devices haven't changed. The 17 bleeding carry fee have. Show the 17, not the 870.
-
----
-
-### B9. Endpoint ≠ Screen (ALL)
-
-APIs define data shapes, not screen boundaries. Screen boundaries defined by:
-
-- Intent (B1)
-- User question
-
-**Rules:**
-
-- One screen may consume multiple endpoints.
-- One endpoint may serve multiple screens.
-- If screen structure follows API structure instead of intent → redesign required.
+**Failure handling:** Reduce to 1-2 numbers. Replace synthesis-requiring numbers with pre-computed answers. Fix entry-point parity: same component, same call, no duplication.
 
 ---
 
-### B10. Vertical-First on Constrained Screens (EXECUTION)
+## Skill 17: Header Compliance
 
-Default to vertical stacking when:
+**Purpose:** One question per header. Correct header type per screen type.
 
-- Text length is variable (Hindi, dynamic labels).
-- Width < 320dp.
-- Element requires comprehension before action.
+**Trigger:** Every screen.
 
-Horizontal layout allowed ONLY when:
+**Inputs:**
+- Screen type, header content
 
-- Elements are short and fixed (icons, numbers, chips).
-- No truncation risk.
-- No decision-critical content.
+**Logic:**
+```
+header_rules = {
+    "home":   {"question": "Who am I?",           "shows": "CSP name + badge"},
+    "module": {"question": "Where am I?",          "shows": "Section name + ⋮"},
+    "flow":   {"question": "What am I doing?",     "shows": "‹ back + title"}
+}
 
-If horizontal layout causes truncation or scanning delay → invalid.
+expected = header_rules[screen.type]
+if screen.header.answers != expected.question:
+    FAIL("Header on '{screen.name}' answers wrong question — should answer '{expected.question}'")
 
----
+// Width discipline
+if screen.header.element_count > 2:
+    FAIL("Header on '{screen.name}' has {count} elements — max: 1 text + 1 action")
 
-### B11. Flow Completeness (ALL)
+// ⋮ placement on module screens
+if screen.type == "module":
+    if screen.header.overflow_icon.position != "right_aligned":
+        FAIL("⋮ not right-aligned on '{screen.name}'")
+    if screen.header.overflow_icon.visual_weight > "24dp":
+        FAIL("⋮ visual weight > 24dp — must not compete with content")
+```
 
-Every actionable CTA must define its full lifecycle:
+**Output:** PASS / FAIL + wrong header question, excess elements, ⋮ placement issues.
 
-1. **Entry** — What opens: sheet / full screen / drilldown.
-2. **Input** — What user provides, if any.
-3. **Confirmation** — What user reviews before committing, if irreversible/financial.
-4. **Success** — What user sees on success.
-5. **Failure** — What user sees on failure + reason + retry path.
-6. **Exit** — How user returns to parent screen.
-
-If any step is missing → flow is incomplete. Do not lock.
-
-**Test:** Can an engineer build this flow without asking a single question?
-
----
-
-### B12. Screen State Completeness (ALL)
-
-Every screen must define these states:
-
-| State | Description | When required |
-|---|---|---|
-| LOADED | Normal rendering | Always mandatory |
-| LOADING | Data fetching — shimmer/skeleton | Always mandatory |
-| ERROR | API failed, no cached data | Always mandatory |
-| EMPTY | Valid response, zero items | Always mandatory |
-| OFFLINE | No network, cached data available | Only when applicable |
-| ERROR + CACHE | API failed, cached data shown | Only when applicable |
-| PERMISSION variants | Owner vs Admin | Only when roles differ |
-
-**Rule:** Only include states that can actually occur. Do not force states that cannot happen.
-
-**Inline rendering patterns (part of B12):**
-
-**LOADING:**
-Shimmer skeleton matching screen layout shape.
-
-- Hero block: rounded rect, bg.disabled, 120dp × 28dp.
-- Card block: rounded rect, full width, 80dp height.
-- Row block: rounded rect, full width, 48dp height.
-- Neutral grey shimmer. No brand color. No text.
-- Number of blocks = number of sections in LOADED state.
-
-**ERROR (no cache):**
-Centered vertically:
-
-- "अपडेट नहीं हो सका" ← type.body, text.secondary
-- space.md
-- [ पुनः प्रयास ] ← Secondary CTA atom
-- No blank screen. Ever. Screen must always show something.
-
-**ERROR + CACHE:**
-
-- Warning banner top: "अपडेट नहीं हो सका · पुरानी जानकारी"
-- Cached content renders normally below.
-- CTAs disabled — stale data, don't allow action.
-
-**EMPTY:**
-Centered:
-
-- "[primary message]" ← type.body, text.secondary
-- space.sm
-- "[subtitle]" ← type.bodySmall, text.hint
-- Neutral tone. No illustration. No emoji. No "nothing here yet!" energy.
-
-**OFFLINE:**
-
-- Info banner top: "ऑफ़लाइन — पिछला डेटा"
-- Cached content renders normally below.
-- Action CTAs disabled with reason: "ऑफ़लाइन — कनेक्शन चाहिए"
+**Failure handling:** Match header to screen type. Limit to 2 elements. Right-align ⋮ with ≤24dp weight.
 
 ---
 
-### B13. Navigation Completeness (ALL)
+## Skill 18: Action Channel Validation
 
-Every screen must define:
+**Purpose:** Actions separated by impact (state-changing vs non-critical), not by initiator. Dynamic visibility enforced. Context binding verified.
 
-- **Entry points** — how user arrives.
-- **Exit paths** — back behavior.
-- **CTA destinations** — every tap target has defined destination.
+**Trigger:** Every execution surface with overflow menu.
 
-Every tap → defined destination. Every destination → defined return path. No orphan screens.
+**Inputs:**
+- All actions on screen (main flow + overflow)
+- System state context
 
----
+**Logic:**
+```
+// B6: Channel split validation
+for each action in main_flow:
+    if NOT action.changes_system_state AND NOT action.required_now:
+        FAIL("Non-critical action '{action.name}' in main flow — move to overflow unless state requires it")
 
-### B14. Edge Handling (ALL)
+for each action in overflow:
+    if action.changes_system_state AND action.required_now:
+        FAIL("State-changing required action '{action.name}' in overflow — move to main flow")
 
-Every dynamic element must define:
+// B6: Dynamic visibility
+for each action:
+    if action.visibility is static (always same tier regardless of state):
+        if action.should_change_tier_based_on_state:
+            FAIL("Action '{action.name}' has static visibility — should be dynamic based on state")
+            FAIL("  State A (non-critical): overflow. State B (required): main flow.")
 
-| Condition | Requirement |
-|---|---|
-| Zero items | Empty state (never blank) |
-| Typical (5–10) | Normal rendering |
-| Extreme (100+) | Pagination or cap |
-| Max text length | Truncation behavior |
+// B6: Context binding
+for each action in overflow:
+    if action.has_specific_state_context AND action.is_detached_from_context:
+        FAIL("Action '{action.name}' — state exists in feed but action is in global menu. Bind action to context.")
 
-Layout must never break under extreme conditions.
+// B6: Request classification
+for each request_action:
+    if request_action.classified_as_tier_1:
+        if NOT request_action.required_for_progression:
+            FAIL("Request '{request_action.name}' in Tier 1 but not required for progression — should be Tier 3 unless blocking")
 
----
+// B6: One-line lock test
+for each action:
+    if action.changes_system_state_now AND action.in_overflow:
+        FAIL("Lock violation: '{action.name}' changes system state now but is in overflow")
+```
 
-### B15. Surface Expansion Rule (ALL)
+**Output:** PASS / FAIL + misplaced actions, static visibility, detached context, misclassified requests.
 
-The completeness enforcement. Agent cannot stop at first surface.
-
-For every screen:
-
-1. Identify ALL CTAs.
-2. For each CTA → define its full flow (B11).
-3. Identify ALL data sections.
-4. For each section → define its states (B12).
-
-Spec is incomplete if:
-
-- Any CTA has no flow defined.
-- Any screen has no state definitions.
-- Any flow has no success/failure defined.
-
-**The expansion loop:** Screen → CTAs → Flows → Sub-screens → their CTAs → their Flows. Continue until no CTA is unexpanded.
-
----
-
-### B16. Relevance Over Completeness (ALL)
-
-When completeness rules (B11–B15) conflict with intent (B1): Intent wins.
-
-Spec only what affects user action or understanding of state. Do not spec states that do not change behavior or perception on that screen.
-
-**Example:** Wallet state HOLD affects Wallet Home (CTA absent, banner). HOLD does NOT affect Withdrawal History (read-only, no action changes). Don't spec HOLD variant for Withdrawal History.
-
-**The test:** If this state changed, would the user do anything differently on THIS screen? If no → don't spec it here.
+**Failure handling:** Move state-changing to main flow. Make visibility dynamic. Bind actions to context. Classify requests as Tier 3 unless blocking.
 
 ---
 
-### B17. Section Spacing (EXECUTION)
+## Skill 19: Visual Weight Encoding
 
-- Between major sections (hero → card → CTA → nav): space.lg.
-- Related sub-elements within a section: space.md.
-- List items: space.sm or 1dp divider.
+**Purpose:** Height, accent, tint encode decision-relevance. Inconsistency IS information.
 
-If two sections visually merge → spacing insufficient → invalid.
+**Trigger:** Every execution surface with multiple items.
 
----
+**Inputs:**
+- All items with their visual properties (height, accent, tint, content)
 
-### B18. CTA Isolation (EXECUTION)
+**Logic:**
+```
+// B7: Equal importance = equal weight
+for each group of same-importance items:
+    if visual_weights_differ:
+        FAIL("Items in '{group.name}' have unequal visual weight — equal importance must have equal weight")
 
-CTA must have space.lg above and below. No element within the CTA buffer zone. CTA is a decision point. It must visually stand alone.
+// B7: Accent = decision-relevance, not severity
+for each item:
+    if item.accent == "alert" AND item.requires_no_action:
+        FAIL("Item '{item.name}' has alert accent but requires no action — accent must map to 'can you act?'")
 
----
+// B7: Never normalize heights
+if all_items_same_height AND items_have_different_urgency:
+    FAIL("All items normalized to same height — tall = needs attention, short = fine. Inconsistency is information.")
+```
 
-### B19. Edge Padding (ALL)
+**Output:** PASS / FAIL + weight mismatches, accent-severity confusion, normalized heights.
 
-- Top (below header bar): space.lg.
-- Bottom (above nav bar / screen end): space.lg.
-- Left and right margins: space.lg.
-- Content width = screen width - (2 × space.lg).
-
----
-
-### B20. Density Control (EXECUTION)
-
-On a small screen (~280dp width, 5-inch):
-
-- Max 3 major sections visible above the fold.
-- CTA must be visible without scroll on decision surfaces.
-- If scroll is required before primary action → too dense above → redesign.
-
-**Not applied to:** Explore surfaces (scrollable by nature — lists, history, ledgers).
+**Failure handling:** Equalize weight for same-importance items. Map accent to decision-relevance. Allow height variation for different urgency.
 
 ---
 
-## 5. RULES
+## Skill 20: Layout Direction Check
 
-- IF a screen has no one-line intent statement → REJECT (B1 violated — classify first).
-- IF a screen mixes execution and explore affordances without qualifying as hybrid → REJECT (B1 violated).
-- IF a hybrid surface requires comparison, strategy selection, ratio interpretation, multi-step selection, or explanation reading → REJECT (B1 violated — it's explore, not hybrid).
-- IF search on an execution surface does category filtering or browse-style search → REJECT (B1 violated — identifier lookup only).
-- IF client decides which items are actionable, their order, or which gets focus → REJECT (B1 violated — cap ownership).
-- IF a user cannot identify total impact, first action, and urgency within 2 seconds on an execution surface → REJECT (B2 violated).
-- IF §4 failure signals are in a compliance table at the bottom instead of inline with the screen → REJECT (B2 violated).
-- IF anything appears between summary and first actionable item on an execution surface → REJECT (B3 violated).
-- IF links appear above action cards on an execution surface → REJECT (B3 violated).
-- IF more than 2 numbers appear on a primary execution surface → REJECT (B4 violated).
-- IF a visible number does not lead to action in one step → REJECT (B4 violated).
-- IF same action appears in multiple contexts but differs in component, server call, or logic → REJECT (B4 violated — parallel path, not entry-point parity).
-- IF a header answers more than one question → REJECT (B5 violated).
-- IF CSP name appears outside Home → REJECT (B5 violated).
-- IF ⋮ appears outside module screens → REJECT (B5 violated).
-- IF a header has more than 1 text + 1 action → REJECT (B5 violated).
-- IF a state-changing action is in the bottom sheet / secondary channel → REJECT (B6 violated).
-- IF the bottom sheet has more than 4 items → REJECT (B6 violated).
-- IF a bottom sheet item has elevated/primary visual treatment → REJECT (B6 violated).
-- IF action placement follows "system vs user" split instead of "state-changing vs non-critical" → REJECT (B6 violated).
-- IF header ⋮ uses brand.primary color → REJECT (B6 violated).
-- IF header ⋮ visual weight exceeds 24dp height → REJECT (B6 violated).
-- IF header ⋮ has badge, dot, or count overlay → REJECT (B6 violated).
-- IF an action that changes system state NOW is not in main flow → REJECT (B6 violated).
-- IF visibility of an action is feature-driven instead of state-driven → REJECT (B6 violated).
-- IF an action appears outside the context where the decision is made (without valid overflow justification) → REJECT (B6 violated — context binding).
-- IF items of equal importance have unequal visual weight → REJECT (B7 violated).
-- IF accent maps to state severity instead of decision-relevance → REJECT (B7 violated).
-- IF heights or visual weights are normalized when items differ in urgency → REJECT (B7 violated).
-- IF an execution surface shows stable/unchanged information as primary content → REJECT (B8 violated).
-- IF screen boundaries follow API structure instead of intent → REJECT (B9 violated).
-- IF horizontal layout is used for variable-length text, width < 320dp, or decision-critical content → REJECT (B10 violated).
-- IF horizontal layout causes truncation or scanning delay → REJECT (B10 violated).
-- IF any CTA is missing any of the 6 lifecycle steps (entry, input, confirmation, success, failure, exit) → REJECT (B11 violated).
-- IF an engineer would need to ask a question to build a flow → REJECT (B11 violated).
-- IF a screen is missing any mandatory state (LOADED, LOADING, ERROR, EMPTY) → REJECT (B12 violated).
-- IF a screen shows a blank screen for any state → REJECT (B12 violated).
-- IF LOADING shimmer uses brand color or text → REJECT (B12 violated).
-- IF ERROR state shows a blank screen instead of message + retry → REJECT (B12 violated).
-- IF ERROR + CACHE state leaves CTAs enabled → REJECT (B12 violated).
-- IF EMPTY state uses illustration, emoji, or enthusiastic tone → REJECT (B12 violated).
-- IF OFFLINE state leaves action CTAs enabled without reason → REJECT (B12 violated).
-- IF a screen has undefined entry points, exit paths, or CTA destinations → REJECT (B13 violated).
-- IF any tap target has no defined destination → REJECT (B13 violated).
-- IF any destination has no defined return path → REJECT (B13 violated).
-- IF an orphan screen exists (no entry point or no exit path) → REJECT (B13 violated).
-- IF any dynamic element lacks zero-item, typical, extreme, or max-text-length handling → REJECT (B14 violated).
-- IF layout breaks under extreme conditions → REJECT (B14 violated).
-- IF any CTA has no flow defined → REJECT (B15 violated — spec incomplete).
-- IF any screen has no state definitions → REJECT (B15 violated — spec incomplete).
-- IF any flow has no success/failure defined → REJECT (B15 violated — spec incomplete).
-- IF the expansion loop has unexpanded CTAs → REJECT (B15 violated — spec incomplete).
-- IF a state is spec'd that does not change user behavior or perception on that screen → FLAG (B16 — relevance over completeness, remove it).
-- IF completeness rules are applied to a state that doesn't affect the screen → FLAG (B16 — intent wins over completeness).
-- IF two major sections on an execution surface visually merge → REJECT (B17 violated — spacing insufficient).
-- IF major section spacing is not space.lg → REJECT (B17 violated).
-- IF sub-element spacing within a section is not space.md → REJECT (B17 violated).
-- IF CTA does not have space.lg above and below → REJECT (B18 violated).
-- IF any element is within the CTA buffer zone → REJECT (B18 violated).
-- IF top, bottom, left, or right edge padding is not space.lg → REJECT (B19 violated).
-- IF more than 3 major sections are above the fold on a small execution screen → REJECT (B20 violated).
-- IF primary CTA requires scroll on a decision surface → REJECT (B20 violated).
+**Purpose:** Vertical-first layout. No horizontal complexity on constrained screens.
+
+**Trigger:** Every execution surface.
+
+**Inputs:**
+- Layout structure
+
+**Logic:**
+```
+// B10: Vertical-first
+if screen.has_horizontal_layout AND screen.width <= 280:
+    if horizontal_elements.count > 2:
+        // EXCEPTION: Short numeric preset chips in flow screens (e.g., ₹1000, ₹2000, ₹5000)
+        if all_horizontal_elements.are_numeric_chips AND each.label.length <= 6:
+            if horizontal_elements.count <= 3:
+                PASS  // max 3 short numeric chips per row is acceptable in flow screens
+            else:
+                FAIL("More than 3 numeric chips per row — split into 2 rows")
+        else:
+            FAIL("Horizontal layout with {count} elements on {screen.width}dp screen — use vertical stack")
+
+    for each horizontal_element:
+        if horizontal_element.hindi_text.length > 15:
+            FAIL("Horizontal element '{horizontal_element.name}' has long Hindi text — truncation risk on 280dp. Use vertical.")
+```
+
+**Output:** PASS / FAIL + horizontal layout issues, truncation risks.
+
+**Failure handling:** Stack vertically. Reserve horizontal for max 2 equal-width elements with short labels. Exception: max 3 short numeric chips (≤6 chars each) per row in flow screens.
 
 ---
 
-## 6. OUTPUT
+## Skill 21: CTA Flow Completeness
 
-For each screen reviewed, produce:
+**Purpose:** Every CTA has a complete lifecycle: entry → input → confirm → success → failure → exit.
 
-- **Surface classification:** Execution / Explore / Hybrid + one-line intent statement.
-- **Verdict:** PASS or REJECT.
-- **Violations list:** Each violation cites the rule ID (B1–B20), the specific sub-rule, and the exact element in the spec that violates it.
-- **No partial passes.** All applicable B-class rules must pass before proceeding to Class C.
-- **Fix directive:** For each violation, state what must change (not how to design it — that is the spec agent's job).
+**Trigger:** Every CTA on every screen.
 
----
+**Inputs:**
+- All CTAs and their flow definitions
 
-## 7. FAIL CONDITIONS
+**Logic:**
+```
+required_flow_steps = ["entry", "input_or_action", "confirmation", "success", "failure", "exit"]
 
-- Designing any screen without first classifying its surface type and writing a one-line intent (B1).
-- Accepting an execution surface where 2-second test fails (B2).
-- Placing a state-changing action in the bottom sheet and justifying it as "user-initiated" (B6).
-- Locking a spec with any CTA unexpanded or any screen state undefined (B15).
-- Spec'ing states that do not affect user behavior on the screen (B16 — over-completeness).
-- Locking a spec with unannotated spacing or missing edge padding (B17–B19).
-- Approving a dense execution screen where CTA is below fold (B20).
-- Skipping any B-class rule because the screen "doesn't seem to need it."
-- Issuing a PASS with any known violation flagged as "minor" or "can fix later."
-- Stopping the expansion loop before all CTAs are fully expanded (B15).
+for each cta:
+    for each step in required_flow_steps:
+        if cta.flow[step] == null:
+            FAIL("CTA '{cta.name}' missing flow step: '{step}'")
 
----
+    // Success and failure must have different screens/states
+    if cta.flow.success == cta.flow.failure:
+        FAIL("CTA '{cta.name}' — success and failure states are identical")
 
-## 8. DOES NOT DO
+    // Exit must return to a defined screen
+    if cta.flow.exit.destination == null:
+        FAIL("CTA '{cta.name}' — exit destination undefined")
+```
 
-- Does not design screens or propose layouts (that is the spec agent's job).
-- Does not write copy (that is [COPY_AGENT]).
-- Does not define new tokens (that is Founder decision via token governance).
-- Does not evaluate aesthetic quality, visual polish, or brand feel.
-- Does not enforce Hard Invariants (that is Class A).
-- Does not enforce Interaction Patterns (that is Class C).
-- Does not enforce Process Rules (that is Class D).
-- Does not make trade-offs on surface classification. Execution is execution. Explore is explore.
+**Output:** PASS / FAIL + missing flow steps per CTA.
+
+**Failure handling:** Complete all 6 flow steps for every CTA. Define distinct success/failure states. Define exit destination.
 
 ---
 
-## 9. TRACEABILITY
+## Skill 22: Screen State Coverage
 
-| Rule | Source | Applies to |
-|---|---|---|
-| B1 | UX Agent Skills v2.1, Classify First Design Second | ALL surfaces |
-| B2 | UX Agent Skills v2.1, 2-Second Test | EXECUTION surfaces |
-| B3 | UX Agent Skills v2.1, Layout Hierarchy | EXECUTION surfaces |
-| B4 | UX Agent Skills v2.1, Decision Compression | EXECUTION surfaces |
-| B5 | UX Agent Skills v2.1, Header System | ALL surfaces |
-| B6 | UX Agent Skills v2.1, Action Channel Architecture | EXECUTION surfaces |
-| B7 | UX Agent Skills v2.1, Visual Weight = Information Encoding | EXECUTION surfaces |
-| B8 | UX Agent Skills v2.1, Separate Changing from Stable | EXECUTION surfaces |
-| B9 | UX Agent Skills v2.1, Endpoint ≠ Screen | ALL surfaces |
-| B10 | UX Agent Skills v2.1, Vertical-First on Constrained Screens | EXECUTION surfaces |
-| B11 | UX Agent Skills v2.1, Flow Completeness | ALL surfaces |
-| B12 | UX Agent Skills v2.1, Screen State Completeness | ALL surfaces |
-| B13 | UX Agent Skills v2.1, Navigation Completeness | ALL surfaces |
-| B14 | UX Agent Skills v2.1, Edge Handling | ALL surfaces |
-| B15 | UX Agent Skills v2.1, Surface Expansion Rule | ALL surfaces |
-| B16 | UX Agent Skills v2.1, Relevance Over Completeness | ALL surfaces |
-| B17 | UX Agent Skills v2.1, Section Spacing | EXECUTION surfaces |
-| B18 | UX Agent Skills v2.1, CTA Isolation | EXECUTION surfaces |
-| B19 | UX Agent Skills v2.1, Edge Padding | ALL surfaces |
-| B20 | UX Agent Skills v2.1, Density Control | EXECUTION surfaces |
+**Purpose:** Every screen defines all mandatory states. Only states that affect behavior are specified.
+
+**Trigger:** Every screen.
+
+**Inputs:**
+- Screen state definitions
+
+**Logic:**
+```
+mandatory_states = ["LOADED", "LOADING", "ERROR", "EMPTY"]
+optional_states = ["OFFLINE", "ERROR_CACHE", "PERMISSION_VARIANT"]
+
+for each mandatory in mandatory_states:
+    if screen.states[mandatory] == null:
+        FAIL("Screen '{screen.name}' missing mandatory state: '{mandatory}'")
+
+// B16: Relevance over completeness
+for each defined_state:
+    if state_change_would_not_affect_user_behavior_on_this_screen:
+        FAIL("State '{defined_state}' on '{screen.name}' doesn't affect behavior here — remove (B16)")
+
+// Rendering pattern compliance (REF_RENDERING_PATTERNS)
+if screen.states.LOADING.pattern != "shimmer_skeleton":
+    FAIL("LOADING state on '{screen.name}' doesn't use shimmer skeleton — see REF_RENDERING_PATTERNS")
+
+if screen.states.ERROR.has_no_retry_cta:
+    FAIL("ERROR state on '{screen.name}' has no retry CTA — must show 'पुनः प्रयास'")
+
+if screen.states.EMPTY.uses_emotional_language:
+    FAIL("EMPTY state on '{screen.name}' uses emotional language — must be neutral, factual")
+```
+
+**Output:** PASS / FAIL + missing states, irrelevant states, rendering pattern violations.
+
+**Failure handling:** Add all mandatory states. Remove states that don't affect behavior on THIS screen. Follow rendering patterns from REF.
+
+---
+
+## Skill 23: Navigation Completeness
+
+**Purpose:** Every screen defines entry points, exit paths, and CTA destinations.
+
+**Trigger:** Every screen.
+
+**Inputs:**
+- Navigation definitions
+
+**Logic:**
+```
+if screen.entry_points == null OR count(screen.entry_points) == 0:
+    FAIL("Screen '{screen.name}' has no defined entry points")
+
+if screen.exit_paths == null:
+    FAIL("Screen '{screen.name}' has no defined exit paths (where does ← go?)")
+
+for each cta on screen:
+    if cta.destination == null:
+        FAIL("CTA '{cta.name}' on '{screen.name}' has no defined destination")
+```
+
+**Output:** PASS / FAIL + missing entry points, exit paths, CTA destinations.
+
+**Failure handling:** Define all entry points, exit paths, and CTA destinations.
+
+---
+
+## Skill 24: Edge Case Coverage
+
+**Purpose:** Every dynamic element handles zero, extreme, and max text scenarios.
+
+**Trigger:** Every screen with dynamic content.
+
+**Inputs:**
+- All dynamic elements
+
+**Logic:**
+```
+for each dynamic_element:
+    if dynamic_element.zero_items_state == null:
+        FAIL("Element '{dynamic_element.name}' — zero items not handled")
+    if dynamic_element.extreme_count_state == null:
+        FAIL("Element '{dynamic_element.name}' — extreme count not handled")
+    if dynamic_element.max_text_length_state == null:
+        FAIL("Element '{dynamic_element.name}' — max text length not handled")
+```
+
+**Output:** PASS / FAIL + missing edge case definitions.
+
+**Failure handling:** Define zero, extreme, and max text states for every dynamic element.
+
+---
+
+## Skill 25: Expansion Loop
+
+**Purpose:** Run B15 surface expansion until no CTA is unexpanded.
+
+**Trigger:** After initial spec is complete, before lock.
+
+**Inputs:**
+- Complete screen spec with all CTAs and sections
+
+**Logic:**
+```
+iteration = 0
+loop:
+    iteration += 1
+    unexpanded_ctas = []
+    missing_states = []
+
+    for each screen:
+        for each cta:
+            if cta.flow is incomplete (Skill 21):
+                unexpanded_ctas.append(cta)
+        for each section:
+            if section.screen_states incomplete (Skill 22):
+                missing_states.append(section)
+
+    if count(unexpanded_ctas) == 0 AND count(missing_states) == 0:
+        PASS("Expansion loop complete after {iteration} iterations")
+        break
+
+    if iteration > 10:
+        FAIL("Expansion loop exceeded 10 iterations — spec is diverging, simplify")
+        break
+
+    FAIL("Expansion loop iteration {iteration}: {count(unexpanded_ctas)} unexpanded CTAs, {count(missing_states)} missing states")
+    // Fix and re-run
+```
+
+**Output:** PASS / FAIL + unexpanded CTAs and missing states per iteration.
+
+**Failure handling:** Expand all CTAs. Add missing states. Re-run until clean. If >10 iterations, simplify the spec.
+
+---
+
+## Skill 26: Layout Density & Spacing
+
+**Purpose:** Section spacing, CTA isolation, edge padding, and density control all within constraints.
+
+**Trigger:** Every execution surface.
+
+**Inputs:**
+- Layout with spacing annotations
+
+**Logic:**
+```
+// B17: Section spacing
+for each pair of major_sections:
+    if gap_between != "space.lg":
+        FAIL("Gap between '{section_a}' and '{section_b}' is '{gap}' — must be space.lg")
+
+for each pair of sub_elements_in_section:
+    if gap_between != "space.md":
+        FAIL("Gap between '{elem_a}' and '{elem_b}' within section is '{gap}' — must be space.md")
+
+// B18: CTA isolation
+for each cta:
+    if gap_above_cta != "space.lg":
+        FAIL("Gap above CTA '{cta.name}' is '{gap}' — must be space.lg")
+    if gap_below_cta != "space.lg":
+        FAIL("Gap below CTA '{cta.name}' is '{gap}' — must be space.lg")
+
+// B19: Edge padding
+if screen.top_padding != "space.lg":
+    FAIL("Top padding is '{screen.top_padding}' — must be space.lg")
+if screen.bottom_padding != "space.lg":
+    FAIL("Bottom padding is '{screen.bottom_padding}' — must be space.lg")
+if screen.horizontal_margin != "space.lg":
+    FAIL("Horizontal margin is '{screen.horizontal_margin}' — must be space.lg")
+
+// B20: Density control + viewport
+if screen.surface_type == "execution":
+    sections_above_fold = count(screen.sections_in_first_640dp)
+    if sections_above_fold > 3:
+        FAIL("Screen '{screen.name}' has {sections_above_fold} sections above fold — max 3")
+
+    if screen.primary_cta.position == "below_fold":
+        FAIL("Primary CTA on decision surface '{screen.name}' is below fold — too dense above")
+
+    if screen.primary_action_not_visible_in_640dp:
+        FAIL("First actionable item not visible in 640dp viewport — redesign")
+```
+
+**Output:** PASS / FAIL + spacing violations, CTA isolation issues, density/viewport violations.
+
+**Failure handling:** Fix all spacing to token values. Isolate CTAs with space.lg. Set all edges to space.lg. Reduce above-fold density to max 3 sections.
+
+---
+
+## Skill 43: Input Constraint Enforcement
+
+**Purpose:** If the system has constraints on an input (date windows, amount limits, enum values), the UI must enforce them — not allow free text where structured input exists.
+
+**Trigger:** Every input field in every action flow.
+
+**Inputs:**
+- All input fields
+- System constraints per field (from OS parameters, Surface Contract)
+
+**Logic:**
+```
+for each input_field in action_flow:
+    system_constraints = get_constraints(input_field)
+
+    // Check: does UI enforce system constraints?
+    if system_constraints.has_date_window:
+        if input_field.type != "date_picker" OR input_field.picker_range != system_constraints.date_window:
+            FAIL("Input '{input_field.name}' has date window constraint (P{param}) but uses free text — must use date picker with constrained range")
+
+    if system_constraints.has_enum_values:
+        if input_field.type != "radio" AND input_field.type != "selection_list":
+            FAIL("Input '{input_field.name}' has enum constraint but allows free text — must use radio/selection")
+
+    if system_constraints.has_amount_range:
+        if NOT input_field.has_inline_validation:
+            FAIL("Input '{input_field.name}' has amount constraints but no inline validation — must validate before submit")
+        if input_field.allows_value_outside_range:
+            FAIL("Input '{input_field.name}' allows values outside system range — must constrain")
+
+    if system_constraints.has_different_day_rule:
+        if NOT input_field.enforces_different_day:
+            FAIL("Input '{input_field.name}' has different-day constraint but doesn't enforce — dates must be on different days")
+
+    // Free text check
+    if input_field.type == "free_text":
+        if system_constraints exist for this field:
+            FAIL("Free text input '{input_field.name}' where system constraints exist — must use structured input (picker, radio, selection)")
+
+    // Keyboard check
+    if input_field.expects_numeric_value:
+        if input_field.keyboard != "numeric":
+            FAIL("Numeric input '{input_field.name}' doesn't force numeric keyboard — must set inputType = numberDecimal")
+```
+
+**Output:** PASS / FAIL + unconstrained inputs where constraints exist, wrong input types, missing validation.
+
+**Failure handling:** Replace free text with structured input (date picker, radio, selection list). Add inline validation for amounts. Force numeric keyboard for money. Match UI constraints to system constraints exactly.
+
+---
+
+## Skill 44: Flow Compression
+
+**Purpose:** Every step in a flow must add a new decision or new information. Steps that add neither must be removed.
+
+**Trigger:** Every multi-step flow (ACTION_SHEET, DRILLDOWN_REQUIRED, FULL_SCREEN).
+
+**Inputs:**
+- All steps in every flow
+- What decision or information each step adds
+
+**Logic:**
+```
+for each flow:
+    steps = flow.get_all_steps()
+
+    for each step in steps:
+        // What does this step add?
+        new_decision = step.adds_new_decision()    // CSP must choose something
+        new_information = step.adds_new_information()  // CSP sees something they need before deciding
+
+        if NOT new_decision AND NOT new_information:
+            FAIL("Step '{step.name}' in flow '{flow.name}' adds no new decision or information — remove step")
+
+        // Redundant confirmation screen check
+        if step.type == "confirmation" AND step.only_repeats_previous_input:
+            if flow.is_low_stakes:
+                FAIL("Confirmation step in '{flow.name}' only repeats input — unnecessary for low-stakes action. Use ACTION_SHEET with inline confirm.")
+
+        // Redundant cancel button check
+        if step.has_cancel_button AND step.has_back_navigation:
+            FAIL("Step '{step.name}' has both cancel CTA and back navigation — redundant. Back = cancel. Remove cancel CTA.")
+
+    // Flow step count check
+    if flow.mode == "ACTION_SHEET" AND count(steps) > 2:
+        FLAG("ACTION_SHEET flow '{flow.name}' has {count} steps — ACTION_SHEET should be 1-2 steps max. Consider if mode is correct.")
+
+    if flow.mode == "FULL_SCREEN" AND count(steps) > 4:
+        FLAG("FULL_SCREEN flow '{flow.name}' has {count} steps — review if all steps add decisions")
+```
+
+**Output:** PASS / FAIL / FLAG + steps that add no decision/information, redundant confirmations, redundant cancel buttons, flows with excessive steps.
+
+**Failure handling:** Remove steps that add nothing. Replace redundant confirmation screens with inline confirm (ACTION_SHEET). Remove cancel CTAs where back navigation exists. If ACTION_SHEET has >2 steps, question mode choice.
+
+---

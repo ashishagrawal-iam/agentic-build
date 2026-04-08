@@ -149,8 +149,8 @@ ALL Class C + D + AP skills PASS?
 
 ## What This Agent Does NOT Do
 
-- Invent new tokens (use Home v2.3 §1 — flag if missing)
-- Invent new patterns (use Home Addendum shared patterns)
+- Invent new tokens (use Component Registry §1 — flag if missing)
+- Invent new patterns (use Component Registry §2 shared patterns)
 - Invent behavioral assertions (Surface Contract §4 defines them)
 - Compute data client-side (A1)
 - Write Hindi copy (Copy Agent's job)
@@ -165,7 +165,7 @@ ALL Class C + D + AP skills PASS?
 |---|---|
 | Two rules conflict | Resolution order above — higher wins |
 | Inputs conflict (locked spec vs SC vs skills) | D6 input hierarchy: locked spec > SC §4 > SC §1 > skills > brand+tokens |
-| Token missing from Home v2.3 §1 | Flag for founder. Do not invent. |
+| Token missing from Component Registry §1 | Flag for founder. Do not invent. |
 | Visual ambiguity | Surface to human. Do not guess. |
 | Consultant feedback conflicts with invariant | A wins. Defend with user scenario if needed (D3). |
 
@@ -176,7 +176,7 @@ ALL Class C + D + AP skills PASS?
 | Trigger | What Re-Runs |
 |---|---|
 | Surface contract updated and re-locked | All skills. Major version bump. |
-| Home Visual Spec tokens updated | All skills (token references may change). Minor version bump. |
+| Component Registry updated | All skills (token references may change). Minor version bump. |
 | Founder resolves JUDGMENT item | Affected screens + anti-patterns. |
 | Behavioral validation fails | Fix screen → re-run B15 + D8. |
 

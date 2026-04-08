@@ -1,7 +1,7 @@
 # UX Visual Spec Agent — Specification
-## Version 1.0
+## Version 1.1
 
-Conforms to AGENT_STACK_FORMAT.md v2.3. Format definitions per §3-§8, §10.1, run-time protocol per §12.
+Conforms to AGENT_STACK_FORMAT.md v2.5. Format definitions per §3-§8, §10.1, run-time protocol per §12.
 
 ---
 
@@ -12,12 +12,10 @@ Conforms to AGENT_STACK_FORMAT.md v2.3. Format definitions per §3-§8, §10.1, 
 | Role | Type | Version/Conformance Gate |
 |---|---|---|
 | SOURCE_OF_TRUTH | Locked surface-contract.md — 4 sections (Response JSON, Label Keys, Invariants, Behavioral Assertions) | Must be locked |
-| SOURCE_OF_TRUTH | Constitution v2.1 — §12 UX guardrails, §13 architecture rules, §7 task card spec, §8 drilldown spec | v2.1 minimum |
-| SOURCE_OF_TRUTH | Home Visual Spec v2.3 — §1 defines all color, typography, spacing, elevation tokens | v2.3 LOCKED |
-| REFERENCE | Home Visual Spec v2.3.1 Addendum — shared component patterns (CTA modes, card morphing, bottom sheet, drilldown hierarchy) | v2.3.1 |
-| REFERENCE | Brand Guardrails — ensures correct token selection from Home Visual Spec | No version gate |
+| PRE-LOADED | Constitution v2.1 — §12 UX guardrails, §13 architecture rules, §7 task card spec, §8 drilldown spec | Pre-loaded from reference/ |
+| PRE-LOADED | CSP App Component Registry v1.0 — tokens, shared components, rendering, a11y (replaces Home Visual Spec v2.3 + Addendum v2.3.1 + Brand Guardrails) | Pre-loaded from reference/ |
 
-VERSION GATE: If surface contract not locked or Home Visual Spec v2.3 not LOCKED → K0b fires.
+VERSION GATE: If surface contract not locked → K0b fires.
 
 ---
 
@@ -30,16 +28,16 @@ VERSION GATE: If surface contract not locked or Home Visual Spec v2.3 not LOCKED
 | # | Measure | Type |
 |---|---|---|
 | M1 | Every screen state from surface contract §4 (active/passive/terminal) has a visual spec | Count match |
-| M2 | Every token references Home Visual Spec v2.3 §1 — zero custom/invented tokens | Binary |
-| M3 | Every component uses shared patterns from Home Visual Spec v2.3.1 Addendum where applicable | Binary |
+| M2 | Every token references Component Registry v1.0 §1 — zero custom/invented tokens | Binary |
+| M3 | Every component uses shared patterns from Component Registry v1.0 §2 where applicable | Binary |
 | M4 | Web mock matches visual spec 1:1 — no divergence | Binary |
-| M5 | Token selection aligns with Brand Guardrails | Binary |
+| M5 | Token selection aligns with Component Registry v1.0 §3 (rendering + a11y) | Binary |
 | M6 | Zero Constitution §12/§13 violations (UX guardrails, no business logic in app) | Binary |
 | M7 | Every CTA, label, and state display traces to surface contract Section 1 (JSON) or Section 2 (label keys) | Count match |
 
 **Output format:** Two artifacts:
-1. `visual-spec.md` saved to `/docs/modules/{screen-name}/` — screen layouts, component hierarchy, token usage, interaction patterns per state
-2. `web-mock/index.html` saved to `/docs/modules/{screen-name}/web-mock/` — locally hosted HTML/CSS preview
+1. `visual-spec.md` saved to `/docs/modules/{module-name}/` — screen layouts, component hierarchy, token usage, interaction patterns per state
+2. `web-mock/index.html` saved to `/docs/modules/{module-name}/web-mock/` — locally hosted HTML/CSS preview
 
 Plus optional: Labels Addendum — UI-level label keys beyond Surface Contract §2 (key name + semantic intent, no Hindi — Copy Agent does that).
 
@@ -48,14 +46,14 @@ Must be verified by human via web mock before downstream frontend agent consumes
 **Constraints:**
 
 Skill bindings:
-- MUST USE Home Visual Spec v2.3 §1 for all tokens — never define custom tokens
-- MUST USE Home Visual Spec v2.3.1 Addendum for shared component patterns
-- MUST USE Brand Guardrails for token selection validation
+- MUST USE CSP App Component Registry v1.0 §1 for all tokens — never define custom tokens
+- MUST USE CSP App Component Registry v1.0 §2 for shared component patterns
+- MUST USE CSP App Component Registry v1.0 §3 for rendering and a11y rules
 - MUST USE Constitution §12 for UX guardrails
 - MUST USE Constitution §13 for architecture rules
 
 Prohibitions:
-1. Never invent tokens — reference Home Visual Spec v2.3 §1 only
+1. Never invent tokens — reference Component Registry v1.0 §1 only
 2. Never invent states — only states from surface contract §4
 3. Never add screens/components not traceable to surface contract
 4. No business logic in app (Constitution §13 Rule 1)
@@ -65,7 +63,7 @@ Prohibitions:
 
 Decisions agent cannot make:
 - Cannot decide screen structure not derivable from surface contract
-- Cannot define new interaction patterns not in Home Visual Spec Addendum
+- Cannot define new interaction patterns not in Component Registry §2
 - Cannot resolve visual ambiguity — surface to human
 
 **Kill conditions:**
@@ -85,8 +83,8 @@ Agent-specific:
 | Code | Condition | Action |
 |---|---|---|
 | K1 | Surface contract not locked | ABORT |
-| K2 | Home Visual Spec v2.3 not LOCKED | ABORT |
-| K3 | Agent invents a token not in Home Visual Spec v2.3 §1 | ABORT |
+| K2 | Component Registry v1.0 not available | ABORT |
+| K3 | Agent invents a token not in Component Registry v1.0 §1 | ABORT |
 | K4 | Agent creates a screen state not in surface contract §4 | ABORT |
 | K5 | Web mock diverges from visual spec | BLOCK — reconcile before emitting |
 | K6 | Constitution §13 violation (per-type screen, hardcoded label, business logic) | ABORT |
@@ -115,14 +113,14 @@ Agent-specific:
 | Code | Check | Enforces | Severity | FAIL Action |
 |---|---|---|---|---|
 | C1 | Every SC §4 state has a visual spec | M1 | S1 | STOP |
-| C2 | Every token references Home Visual Spec v2.3 §1 | M2, K3 | S1 | STOP |
-| C3 | Shared patterns from Addendum used where applicable | M3 | S2 | FLAG |
+| C2 | Every token references Component Registry v1.0 §1 | M2, K3 | S1 | STOP |
+| C3 | Shared patterns from Component Registry §2 used where applicable | M3 | S2 | FLAG |
 | C4 | Web mock matches visual spec 1:1 | M4, K5 | S1 | STOP |
-| C5 | Token selection aligns with Brand Guardrails | M5 | S1 | STOP |
+| C5 | Token selection aligns with Component Registry §3 (rendering + a11y) | M5 | S1 | STOP |
 | C6 | Zero Constitution §12/§13 violations | M6, K6 | S1 | STOP |
 | C7 | Every CTA/label/state traces to SC §1 or §2 | M7 | S1 | STOP |
 | C8 | Surface contract is locked | K1 | S1 | STOP |
-| C9 | Home Visual Spec v2.3 is LOCKED | K2 | S1 | STOP |
+| C9 | Component Registry v1.0 is available | K2 | S1 | STOP |
 | C10 | No invented states beyond SC §4 | K4 | S1 | STOP |
 | C11 | No per-type screens | K6, §13 R3 | S1 | STOP |
 | C12 | No hardcoded business labels | K6, §13 R2 | S1 | STOP |
@@ -164,4 +162,4 @@ Agent package output per §8.1. Output gate per §8.4.
 
 ---
 
-*UX Visual Spec Agent — Specification v1.0*
+*UX Visual Spec Agent — Specification v1.1*

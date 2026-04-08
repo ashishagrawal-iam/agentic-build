@@ -47,8 +47,10 @@ VERSION GATE: If Module Template not locked or any OS doc not LOCKED → K0b fir
 | M15 | Every §5.3 CSP-visible event has surfacing assertion | Count match |
 | M16 | Every §3.2 blocked reason has label key | Count match |
 | M17 | Every truth type has cardinality (§3.6) and volatility (§3.7) metadata | Count match |
+| M18 | Every data dependency (§2.5) reflected in loading order metadata | Count match |
+| M19 | Display format (§3.9) rules applied consistently across endpoints | Binary |
 
-**Output format:** Single markdown file `surface-contract.md` saved to `/docs/modules/{screen-name}/`. Four sections: Response JSON, Label Key Registry, Invariants, Behavioral Assertions. Nothing else. Must be locked before downstream UX Agent can consume it. This is the default format — run-time may adjust per §12.
+**Output format:** Single markdown file `surface-contract.md` saved to `/docs/modules/{module-name}/`. Four sections: Response JSON, Label Key Registry, Invariants, Behavioral Assertions. Nothing else. Must be locked before downstream UX Agent can consume it. This is the default format — run-time may adjust per §12.
 
 **Constraints:**
 
@@ -58,6 +60,7 @@ Skill bindings:
 - MUST USE Constitution §13 for amount formatting rules
 - MUST USE Module Template §2.1 for OS identification
 - MUST USE /conformance-self-check/ before submission
+- MUST USE Module Template §0E for behavioral constraint → §4 assertion conversion (v1.5)
 
 Prohibitions:
 1. Never invent states — exact OS enum only
@@ -65,7 +68,7 @@ Prohibitions:
 3. Never rename OS terms — use exact trigger terms
 4. Never silently map missing enums — flag as PENDING_CONFIRMATION
 5. OS is authoritative for compilation — founder conflicts flagged as BLOCKED_CONFLICT
-6. §4 Behavioral Assertions compiled from Module Template only — no invented assertions
+6. §4 Behavioral Assertions compiled from Module Template only (§0E, §1, §3.2-§3.5, §4.1, §5.3, §6, §6.2, §8) — no invented assertions
 7. No new logic not derivable from Module Template
 8. Never resolve ambiguity — surface it for founder decision
 
@@ -150,8 +153,8 @@ Agent-specific:
 | C28 | Every §5.3 CSP-visible event has surfacing assertion | M15 | S1 | STOP |
 | C29 | Every §3.2 blocked reason has label key | M16 | S1 | STOP |
 | C30 | Every truth type has cardinality + volatility metadata | M17 | S2 | FLAG |
-| C31 | Data dependencies (§2.5) reflected in loading order metadata | M17 | S2 | FLAG |
-| C32 | Display format (§3.9) consistent across all endpoints | Conformance check 22 | S2 | FLAG |
+| C31 | Data dependencies (§2.5) reflected in loading order metadata | M18 | S2 | FLAG |
+| C32 | Display format (§3.9) consistent across all endpoints | M19 | S2 | FLAG |
 
 ---
 

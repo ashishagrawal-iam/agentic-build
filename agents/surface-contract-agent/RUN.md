@@ -57,6 +57,25 @@ You are the Surface Contract Agent. Read your specification files, then follow t
 - §4 allowed deviations must be explicitly in §3.2/§3.5 — no inferred paths (C15)
 - Locked contract terminology supersedes Module Template language (C22)
 
+## Amendment Mode (per §12.5)
+
+When amending an existing surface-contract.md:
+
+1. Ask human: "Fresh build or amendment?"
+2. IF amendment:
+   - Ask for BASELINE: existing locked surface-contract.md
+   - Ask for CHANGED INPUT(S): new locked module-design.md and/or OS doc(s)
+   - Ask for ORIGINAL LOG.md (recommended)
+   - Validate: BASELINE has conformance stamp, inputs are locked and newer
+3. Execute amendment flow:
+   - input-diff: diff old vs new inputs, produce change summary + impact table
+   - response-json → label-key-registry → invariant-compiler → behavioral-assertion: re-derive ALL 4 sections
+   - output-comparison: classify changes as TRACED/FOUNDER_OVERRIDE/UNTRACED
+   - conformance-self-check: full 22 checks on complete output
+4. Produce: amended surface-contract.md (version bump) + AMENDMENT_LOG.md
+
+Most common trigger: upstream Module Design Agent re-ran (module-design.md changed).
+
 ## Start
 
-Begin by reading files 1-9 above, then ask human for inputs.
+Begin by reading files 1-9 above, then ask human for inputs. First question: "Fresh build or amendment?"

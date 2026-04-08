@@ -15,14 +15,21 @@ Routing contract per AGENT_STACK_FORMAT.md §5.2.
 | 4 | Behavioral Assertion Compiler | /behavioral-assertion/ | Domain | Yes | Compile expected behavior per state from Module Template |
 | 5 | DQ Pre-Check | /dq-pre-check/ | Foundation | Yes | 5-step gate before any design question reaches founder |
 | 6 | Conformance Self-Check | /conformance-self-check/ | Domain | Yes | 22-check validation before output emission (covers v1.3-v1.5) |
+| 7 | Input Diff | /input-diff/ | Domain | Conditional (amendment only) | Diff old vs new inputs, produce change summary + impact table |
+| 8 | Output Comparison | /output-comparison/ | Domain | Conditional (amendment only) | Classify changes as TRACED/FOUNDER_OVERRIDE/UNTRACED — regression gate |
 
 ---
 
 ## Execution Order
 
 ```
-Load: dq-pre-check (foundation — loaded first, referenced by skills 1-4)
-Then sequential: response-json → label-key-registry → invariant-compiler → behavioral-assertion → conformance-self-check
+Fresh mode:
+  Load: dq-pre-check (foundation — loaded first, referenced by skills 1-4)
+  Then sequential: response-json → label-key-registry → invariant-compiler → behavioral-assertion → conformance-self-check
+
+Amendment mode:
+  Load: dq-pre-check (foundation)
+  Then: input-diff → response-json → label-key-registry → invariant-compiler → behavioral-assertion → output-comparison → conformance-self-check
                       ↕                ↕                    ↕                      ↕
                   dq-pre-check    dq-pre-check         dq-pre-check          dq-pre-check
 ```
@@ -56,6 +63,8 @@ Then sequential: response-json → label-key-registry → invariant-compiler →
 | Conformance check fails | Owning skill + conformance-self-check. |
 | JUDGMENT decision modifies a section | Affected skill forward + conformance-self-check. |
 | Founder resolves BLOCKED_CONFLICT | Affected skill forward + conformance-self-check. |
+| Module-design.md updated and re-locked | Amendment mode: input-diff → full re-derive → output-comparison → conformance |
+| OS doc updated to new LOCKED version | Amendment mode: input-diff → full re-derive → output-comparison → conformance |
 
 ---
 

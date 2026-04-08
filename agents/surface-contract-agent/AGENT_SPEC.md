@@ -1,7 +1,7 @@
 # Surface Contract Agent — Specification
 ## Version 1.1
 
-Conforms to AGENT_STACK_FORMAT.md v2.5. Format definitions per §3-§8, §10.1, run-time protocol per §12.
+Conforms to AGENT_STACK_FORMAT.md v2.5. Format definitions per §3-§8, §10.1, run-time protocol per §12, amendment mode per §12.5.
 
 ---
 
@@ -19,6 +19,19 @@ Conforms to AGENT_STACK_FORMAT.md v2.5. Format definitions per §3-§8, §10.1, 
 CSP questions are embedded in Module Template §0.A — not a separate input. Behavioral constraints are in §0E (v1.5).
 
 VERSION GATE: If Module Template not locked or any OS doc not LOCKED → K0b fires.
+
+### Amendment Mode Inputs (per §12.5)
+
+| Role | Type | Required |
+|---|---|---|
+| BASELINE | Existing locked surface-contract.md (with conformance stamp) | Yes |
+| CHANGED INPUT | New locked module-design.md and/or new LOCKED OS doc(s) | Yes |
+| REFERENCE | ORIGINAL LOG.md from the run that produced BASELINE | Recommended |
+
+Changeable inputs (likely to trigger amendments):
+- module-design.md — upstream Module Design Agent re-ran (most common)
+- Primary/Secondary/Tertiary OS docs — new LOCKED versions
+Founder decisions from original run: CRITICAL.
 
 ---
 
@@ -115,6 +128,8 @@ Agent-specific:
   /invariant-compiler/SKILL.md
   /behavioral-assertion/SKILL.md
   /conformance-self-check/SKILL.md
+  /input-diff/SKILL.md            ← amendment mode (per §12.5.5)
+  /output-comparison/SKILL.md     ← amendment mode (per §12.5.5)
 ```
 
 ---
@@ -155,6 +170,9 @@ Agent-specific:
 | C30 | Every truth type has cardinality + volatility metadata | M17 | S2 | FLAG |
 | C31 | Data dependencies (§2.5) reflected in loading order metadata | M18 | S2 | FLAG |
 | C32 | Display format (§3.9) consistent across all endpoints | M19 | S2 | FLAG |
+| C33 | (Amendment) All UNTRACED changes resolved by human | §12.5.2 | S1 | STOP |
+| C34 | (Amendment) All FOUNDER_OVERRIDE changes resolved by human | §12.5.2 | S1 | STOP |
+| C35 | (Amendment) AMENDMENT_LOG.md produced | §12.5.3 | S1 | STOP |
 
 ---
 
@@ -174,6 +192,11 @@ Agent package output per §8.1. Output gate per §8.4.
 
 **Downstream dependency:**
 - UX Agent (Visual Spec) requires locked surface-contract.md (version ≥ 1.0) as input
+
+**Amendment mode output (per §12.5):**
+- Amended surface-contract.md with version bump
+- AMENDMENT_LOG.md per §12.5.3
+- Standard LOG.md for the amendment run
 
 ---
 

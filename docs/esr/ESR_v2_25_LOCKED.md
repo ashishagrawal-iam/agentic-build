@@ -1888,7 +1888,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Event class:** FACT
 3. **Authoritative emitter:** ES
 4. **Entity scope:** csp
-5. **Consumers:** CS (required), DAS (required), XS (required), projection layer (non-required) (CSP_ENFORCEMENT_VIEW)
+5. **Consumers:** CS (required), DAS (required), XS (required), CCS (required), projection layer (non-required) (CSP_ENFORCEMENT_VIEW)
 6. **Partition key:** csp_id
 7. **When emitted:** Whenever the authoritative outward enforcement posture changes for a CSP. One event per posture change.
 
@@ -2007,7 +2007,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** ACS
 3. **Event class:** FACT
 4. **Source OS:** Asset Custody Lifecycle OS v1.6
-5. **Consumers:** PS (req), projection layer (non-required) (CSP_CONNECTION_VIEW -- device status fields)
+5. **Consumers:** PS (req), CCS (required), projection layer (non-required) (CSP_CONNECTION_VIEW -- device status fields)
 6. **Entity scope:** asset
 7. **Partition key:** netbox_id
 
@@ -2104,7 +2104,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** ACS
 3. **Event class:** FACT
 4. **Source OS:** Asset Custody Lifecycle OS v1.6
-5. **Consumers:** PS (required), projection layer (non-required)
+5. **Consumers:** PS (required), XS (required), projection layer (non-required)
 6. **Entity scope:** csp
 7. **Partition key:** csp_id
 
@@ -3105,7 +3105,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** QS (Quality Service)
 3. **Event class:** FACT
 4. **Source:** Quality OS v1.12, Scaffold v2.1 Appendix A Section A.1 -- Evaluation checkpoint
-5. **Consumers:** ES (Enforcement Service -- primary), CS (Compensation Service -- required), projection layer (non-required)
+5. **Consumers:** ES (Enforcement Service -- primary), CS (Compensation Service -- required), CCS (required), projection layer (non-required)
 6. **Entity scope:** csp
 7. **Partition key:** csp_id
 

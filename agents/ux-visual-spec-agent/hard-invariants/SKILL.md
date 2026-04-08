@@ -569,3 +569,55 @@ for each pair in overflow.items:
 **Failure handling:** Move state-changing/money/custody/blocking actions to main flow. Remove excess items. Equalize visual weight.
 
 ---
+
+## Skill 14: SC Key Discipline
+
+**Purpose:** Surface Contract §2 label keys are the single source of truth for all labels in the Visual Spec. No renaming, no invention, no parallel keys. Frontend and backend must reference identical keys.
+
+**Trigger:** Every label key used anywhere in the Visual Spec.
+
+**Tag:** ALL
+
+**Three rules. No exceptions.**
+
+**Rule 1: SC §2 keys are immutable.**
+Use every label key exactly as spelled in SC §2. No renaming, no shortening, no aliases, no parallel keys for the same data point. If layout makes a label too long → raise PC. Do not invent a new key.
+
+**Rule 2: New keys need SC amendment, not invention.**
+If you need a key that doesn't exist in SC §2 → raise PC. SC gets amended before Visual Spec uses the key. Only exception: keys that are 100% frontend with zero backend dependency (pure copy strings like `withdraw.title`). Any key that maps to a system state, enum, or data field → must be in SC.
+
+**Rule 3: State labels are OS decisions, not UX decisions.**
+The choice of display string (e.g., "रुका हुआ" for HOLD) is a Copy Agent decision expressed through an SC key. UX renders the key. UX never writes the string. Path: OS defines state → SC defines key → Copy Agent produces Hindi value → UX renders key.
+
+**Logic:**
+```
+for each label_key in visual_spec:
+    // Rule 1: Must exist in SC §2 or be pure frontend copy
+    if label_key in SC_section_2:
+        PASS  // exact match required
+    elif label_key.maps_to_state OR label_key.maps_to_enum OR label_key.maps_to_data_field:
+        FAIL("Key '{label_key}' maps to system data but not in SC §2 — raise PC for SC amendment")
+    elif label_key.is_pure_frontend_copy:
+        PASS  // e.g., withdraw.title — no backend dependency
+    else:
+        FAIL("Key '{label_key}' not in SC §2 and not clearly frontend-only — raise PC")
+
+    // Rule 1: No aliases
+    if label_key.is_alias_of(any SC_section_2_key):
+        FAIL("Key '{label_key}' is alias of SC key '{original}' — use exact SC key")
+
+    // Rule 3: State display strings
+    if label_key.renders_state_display:
+        if label_key.hardcodes_hindi_string:
+            FAIL("Key '{label_key}' hardcodes display string — must render SC key, Copy Agent provides value")
+```
+
+**§0 Governance declaration (mandatory in every Visual Spec):**
+
+> Label discipline: Every key in this spec exists in SC §2 or is listed as PC. Keys touching system state/enum/data that are not in SC §2 = build blocker.
+
+**Output:** PASS / FAIL + list of non-SC keys, aliases, hardcoded state strings.
+
+**Failure handling:** Replace with exact SC §2 key. If key doesn't exist in SC → raise PC for SC amendment. If pure frontend copy → document as frontend-only in Labels Addendum.
+
+---

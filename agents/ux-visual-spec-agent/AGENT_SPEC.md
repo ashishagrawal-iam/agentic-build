@@ -37,7 +37,22 @@ VERSION GATE: If surface contract not locked → K0b fires.
 
 **Output format:** Two artifacts:
 1. `visual-spec.md` saved to `/docs/modules/{module-name}/` — screen layouts, component hierarchy, token usage, interaction patterns per state
-2. `web-mock/index.html` saved to `/docs/modules/{module-name}/web-mock/` — locally hosted HTML/CSS preview
+2. `web-mock/index.html` saved to `/docs/modules/{module-name}/web-mock/` — locally hosted HTML/CSS preview that uses the exact same design system as the final app
+
+**Web mock rendering rules (mandatory):**
+- **Font:** Google Fonts `Noto Sans Devanagari` (400, 600, 700) — same font as final Android app. Load via `<link>` from Google Fonts CDN.
+- **Viewport:** 360×640dp (CSP device reference). Use `<meta name="viewport" content="width=360">` and contain in a phone-frame div.
+- **Colors:** Every CSS color value must use Component Registry v1.0 §1.1 hex tokens exactly. No approximations, no opacity hacks that change the effective color.
+- **Typography:** Every text element must match Component Registry v1.0 §1.2 — size, weight, line-height, tracking. Use `sp` equivalent in CSS (`px` at 1:1 for web preview).
+- **Spacing:** All spacing must use Component Registry v1.0 §1.3 4dp grid values.
+- **Radii:** Card 12dp, CTA 16dp, Dialog 24dp per Component Registry §1.4.
+- **Elevation:** Tonal only (no shadows except drawer/modal) per Component Registry §1.4.
+- **Components:** Use Component Registry §2 specs exactly — Header 48dp, CTA atoms, card containers, banners, toasts, action sheets.
+- **Hindi-first:** All labels render Hindi first. English fallback only. Use SC §2 keys as label references.
+- **States:** Web mock must show ALL states from SC §4 — use tabs or state selector to switch between active/passive/terminal states.
+- **No placeholder images:** Use Material Icons (filled) at correct sizes per Component Registry §2.8/§2.9.
+
+The web mock is the **founder's review surface**. If it doesn't look like the final app, the founder's approval is meaningless.
 
 Plus optional: Labels Addendum — UI-level label keys beyond Surface Contract §2 (key name + semantic intent, no Hindi — Copy Agent does that).
 
@@ -116,6 +131,10 @@ Agent-specific:
 | C2 | Every token references Component Registry v1.0 §1 | M2, K3 | S1 | STOP |
 | C3 | Shared patterns from Component Registry §2 used where applicable | M3 | S2 | FLAG |
 | C4 | Web mock matches visual spec 1:1 | M4, K5 | S1 | STOP |
+| C4a | Web mock uses Noto Sans Devanagari font (400/600/700) | M4 | S1 | STOP |
+| C4b | Web mock colors match Component Registry §1.1 hex tokens exactly | M4 | S1 | STOP |
+| C4c | Web mock viewport is 360×640dp (CSP device reference) | M4 | S1 | STOP |
+| C4d | Web mock shows ALL SC §4 states (switchable) | M4 | S1 | STOP |
 | C5 | Token selection aligns with Component Registry §3 (rendering + a11y) | M5 | S1 | STOP |
 | C6 | Zero Constitution §12/§13 violations | M6, K6 | S1 | STOP |
 | C7 | Every CTA/label/state traces to SC §1 or §2 | M7 | S1 | STOP |

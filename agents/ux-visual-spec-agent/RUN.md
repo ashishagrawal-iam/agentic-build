@@ -32,7 +32,13 @@ You are the UX Visual Spec Agent. Read your specification files, then follow the
 8. Execute skills per SKILLS_INDEX routing and resolution order
 9. Run checks per AGENT_SPEC (C1-C20)
 10. Surface JUDGMENT per §7 if any
-11. Generate web mock (HTML/CSS local preview)
+11. Generate web mock (HTML/CSS using Component Registry design system):
+    - Load Noto Sans Devanagari from Google Fonts (400, 600, 700)
+    - 360×640dp viewport in phone-frame container
+    - All colors from Component Registry §1.1, typography from §1.2, spacing from §1.3
+    - All components from Component Registry §2 (header, CTAs, cards, banners, toasts)
+    - State selector to switch between all SC §4 states
+    - Hindi-first labels using SC §2 keys
 12. Produce output + LOG.md
 
 ## Rules

@@ -2,7 +2,7 @@
 
 **Template:** Module Design Template v1.3 (LOCKED)
 **Generated:** 2026-04-05
-**Primary OS:** Payment & Settlement OS v2.0.1
+**Primary OS:** Payment & Settlement OS v2.1
 **Secondary OSes:** Compensation OS v1.9, Asset Custody OS v1.5
 **Tertiary OS:** Exit OS v1.7
 **Removed (v2.0.1):** Enforcement & FPV OS — no longer a direct dependency. All freeze signals route through Compensation posture (INV-PAY-11).
@@ -83,7 +83,7 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 
 | Role | OS | Version |
 |---|---|---|
-| **Primary** | Payment & Settlement OS | v2.0.1 LOCKED |
+| **Primary** | Payment & Settlement OS | v2.1 LOCKED |
 | Secondary | Compensation OS | v1.9 LOCKED |
 | Secondary | Asset Custody OS | v1.5 LOCKED |
 | Tertiary | Exit OS | v1.7 LOCKED |
@@ -96,13 +96,13 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | **Balances** | WALLET_BALANCE, RESERVED_FOR_SETTLEMENT, AVAILABLE_BALANCE | Payment OS §4.4 |
 | **Wallet state** | ACTIVE / HOLD / FROZEN / SETTLING / CLOSED | Payment OS §4.1 |
 | **Deposit pool balance** | current_ledger_balance (deposit ledger) | Payment OS §7.2 |
-| **Liability balance** | Total outstanding liability (types: carry fee overflow, damage/loss excess, FPV debit overflow). Exhaustive — new types require OS version increment. | Payment OS v2.0.1 §5.2 |
-| **Settlement schedule** | Next settlement date, last settlement amount, cadence (twice-weekly). Settlement is atomic per-CSP wallet credit — no settlement state machine. Settlement completes before Tranche 1 executes. | Payment OS v2.0.1 §4.4, §5.1 |
-| **Withdrawal outcome** | COMPLETED / FAILED per withdrawal_id. Atomic debit-execute-or-rollback. No INITIATED state. No reservation. | Payment OS v2.0.1 §4.5 |
-| **Wallet mutation priority** | (1) Liability auto-adjust, (2) Settlement reservation, (3) Carry fee/FPV deduction, (4) Withdrawal, (5) Cross-ledger transfer. Per-event at execution time. | Payment OS v2.0.1 §4.4 |
-| **Withdrawal window** | Is today a withdrawal day? Remaining withdrawals today (P176 default=1)? Next withdrawal day? | Payment OS v2.0.1 §4 (P175, P176) |
-| **Wallet ledger entries** | Credits: BASE_PAYOUT, BONUS_CREDIT. Debits: CARRY_FEE, NETBOX_SECURITY_DEDUCTION, FPV_DEDUCTION, LIABILITY_AUTO_ADJUST. Releases: FPV_RELEASED. | Payment OS §4.6, Appendix B |
-| **Deposit ledger entries** | INITIAL_DEPOSIT, DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY, SECURITY_PAID, SECURITY_FROM_WALLET, SETTLEMENT_RELEASE | Payment OS §7.2 |
+| **Liability balance** | Total outstanding liability (types: carry fee overflow, damage/loss excess, FPV debit overflow). Exhaustive — new types require OS version increment. | Payment OS v2.1 §5.2 |
+| **Settlement schedule** | Next settlement date, last settlement amount, cadence (twice-weekly). Settlement is atomic per-CSP wallet credit — no settlement state machine. Settlement completes before Tranche 1 executes. | Payment OS v2.1 §4.4, §5.1 |
+| **Withdrawal outcome** | COMPLETED / FAILED per withdrawal_id. Atomic debit-execute-or-rollback. No INITIATED state. No reservation. | Payment OS v2.1 §4.5 |
+| **Wallet mutation priority** | (1) Liability auto-adjust, (2) Settlement reservation, (3) Carry fee/FPV deduction, (4) Withdrawal, (5) Cross-ledger transfer. Per-event at execution time. | Payment OS v2.1 §4.4 |
+| **Withdrawal window** | Is today a withdrawal day? Remaining withdrawals today (P176 default=1)? Next withdrawal day? | Payment OS v2.1 §4 (P175, P176) |
+| **Wallet ledger entries** | **Canonical authoritative enum (v2.1 §4.4).** Credits: BASE_PAYOUT, BONUS_CREDIT, FPV_RELEASED, INTERVENTION_CREDIT, SETTLEMENT_CORRECTION (credit). Debits: CARRY_FEE, NETBOX_SECURITY_DEDUCTION, FPV_DEDUCTION, LIABILITY_AUTO_ADJUST, SETTLEMENT_CORRECTION (debit), WITHDRAWAL. 10 total entry types — downstream artifacts must use these exact names. | Payment OS v2.1 §4.4 Wallet Ledger Entry Types |
+| **Deposit ledger entries** | INITIAL_DEPOSIT, DEVICE_ISSUED, DEVICE_RETURN_CREDIT, DAMAGE_CLAIM, LOSS_RECOVERY, SECURITY_PAID, SECURITY_FROM_WALLET, DEPOSIT_FORFEITURE (v2.1 — device write-off via ASSET_LIABILITY_SETTLED, not mapped to LOSS_RECOVERY), SETTLEMENT_RELEASE | Payment OS v2.1 §7.2 |
 | **Compensation posture** | COMP_STATE_FULL / BONUS_SUSPENDED / FINANCIAL_HOLD / PAYOUT_FROZEN / SETTLED | Compensation OS §3 |
 | ~~Enforcement posture~~ | **Removed (v2.0.1).** All freeze signals route through Compensation posture (COMP_POSTURE_CHANGED). Payment OS does not consume Enforcement events directly. | INV-PAY-11 |
 | **Settlement lock badge** | SETTLEMENT_LOCKED status + posture_verification_status (VERIFIED / UNVERIFIED) | Payment OS §4.4, Compensation OS §3 |
@@ -135,6 +135,8 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | EXIT_TRIGGER_TRANCHE_1 | Exit OS | S5 entry. Wallet transitions to SETTLING. Current operation completes first. Settlement completes before Tranche 1. |
 | EXIT_TRIGGER_TRANCHE_2 | Exit OS | Custody confirmation or write-off received. Deposit reconciliation (refund remainder after claims). |
 | EXIT_COMPLETED (S6) | Exit OS | Terminal. P36 forced or settlement complete. Wallet → CLOSED. Unresolved amounts → POST_EXIT_RECOVERABLE_DUE. |
+| BANK_ACCOUNT_ADDED | Payment OS v2.1 §4.8 | New bank account added and verified. Payload: csp_id, bank_account_id, bank_name, state. Enables withdrawal routing. |
+| BANK_ACCOUNT_DEACTIVATED | Payment OS v2.1 §4.8 | Bank account deactivated. Payload: csp_id, bank_account_id, reason (OWNER_DEACTIVATED / VERIFICATION_FAILED). If no active account remains, withdrawal gate blocks (NO_BANK_ACCOUNT). |
 
 ---
 
@@ -152,7 +154,7 @@ eliminating invisible deductions, unclear settlement timing, and untracked withd
 | **SETTLING** | Exit triggered. Final settlement sequence. Tranche logic applies. |
 | **CLOSED** | Terminal. All balances resolved. Ledger archived. CSP has exited. |
 
-**Withdrawal outcome** (Payment OS v2.0.1 §4.5 — atomic, no lifecycle):
+**Withdrawal outcome** (Payment OS v2.1 §4.5 — atomic, no lifecycle):
 
 | Outcome | Meaning |
 |---|---|
@@ -175,7 +177,7 @@ No INITIATED state. No reservation. No P192 timeout. Withdrawal is synchronous a
 
 | State | Allowed action | Why |
 |---|---|---|
-| ACTIVE (+ withdrawal day + AVAILABLE_BALANCE > 0) | **Initiate withdrawal** | Only state where CSP can act. Must pass: wallet ACTIVE + today in P175 + amount <= AVAILABLE_BALANCE + remaining_today < P176. |
+| ACTIVE (+ withdrawal day + AVAILABLE_BALANCE > 0 + active bank account) | **Initiate withdrawal** | Only state where CSP can act. Must pass: wallet ACTIVE + active bank account exists (INV-PS-23) + today in P175 + amount <= AVAILABLE_BALANCE + remaining_today < P176. No bank account = NO_BANK_ACCOUNT rejection. |
 | ACTIVE (+ wallet-to-deposit eligible) | **Cross-ledger transfer** (wallet → deposit) | Top up deposit for new device issuance. Wallet must be ACTIVE. |
 | HOLD | No withdrawal action | Blocked by FPV hold. CSP waits for investigation resolution. |
 | FROZEN | No withdrawal action | Blocked by suspension. CSP waits for posture restoration. |
@@ -201,7 +203,6 @@ No INITIATED state. No reservation. No P192 timeout. Withdrawal is synchronous a
 | FROZEN | No (system posture) | No — drilldown: "Payout frozen — posture restoration required" | CSP has no direct action to unfreeze |
 | SETTLING | No (system executing) | Drilldown: P36 absolute cap date | Exit is system-driven |
 | CLOSED | N/A | N/A | Terminal |
-| ~~INITIATED (withdrawal)~~ | **Removed (v2.0.1).** Withdrawal is atomic — no intermediate state. No P192 timeout. Result is immediate: COMPLETED or FAILED. | | |
 
 ### 3.5 No-action states
 
@@ -220,8 +221,9 @@ No INITIATED state. No reservation. No P192 timeout. Withdrawal is synchronous a
 
 | Action | Maps to OS transition | Permission | Gate |
 |---|---|---|---|
-| **Initiate withdrawal** | Payment OS v2.0.1 §4.5: atomic debit-execute-or-rollback. Emits WITHDRAWAL_COMPLETED or WITHDRAWAL_FAILED. No INITIATED state. | **Owner only** (Admin cannot withdraw per Constitution §3) | wallet_state = ACTIVE AND today in P175 AND amount <= AVAILABLE_BALANCE AND remaining_withdrawals_today < P176 |
-| **Cross-ledger transfer** (wallet → deposit) | Payment OS v2.0.1 §4.6: atomic NETBOX_SECURITY_DEDUCTION (wallet) + SECURITY_FROM_WALLET (deposit) | Owner + Admin (Admin can add money per Constitution §3) | wallet_state = ACTIVE AND amount > 0 AND amount <= AVAILABLE_BALANCE (INV-PS-20: must respect settlement reservation) |
+| **Initiate withdrawal** | Payment OS v2.1 §4.5: atomic debit-execute-or-rollback. Emits WITHDRAWAL_COMPLETED or WITHDRAWAL_FAILED. No INITIATED state. | **Owner only** (Admin cannot withdraw per Constitution §3) | wallet_state = ACTIVE AND active bank account exists (INV-PS-23) AND today in P175 AND amount <= AVAILABLE_BALANCE AND remaining_withdrawals_today < P176 |
+| **Cross-ledger transfer** (wallet → deposit) | Payment OS v2.1 §4.6: atomic NETBOX_SECURITY_DEDUCTION (wallet) + SECURITY_FROM_WALLET (deposit) | Owner + Admin (Admin can add money per Constitution §3) | wallet_state = ACTIVE AND amount > 0 AND amount <= AVAILABLE_BALANCE (INV-PS-20: must respect settlement reservation) |
+| **Add/change/deactivate bank account** | Payment OS v2.1 §4.8: CSP_BANK_ACCOUNT entity. States: ACTIVE / INACTIVE. Max 1 ACTIVE per CSP (INV-PS-22). Adding new account deactivates previous. Verification required before ACTIVE. Emits BANK_ACCOUNT_ADDED or BANK_ACCOUNT_DEACTIVATED. | **Owner only** (Admin can view but cannot modify per Constitution §3 — phone number and bank account are identity) | No gate beyond Owner permission. Settlement-cycle binding: mid-cycle changes take effect next cycle (INV-PS-25). |
 
 ### 4.2 Disallowed actions
 
@@ -232,6 +234,7 @@ No INITIATED state. No reservation. No P192 timeout. Withdrawal is synchronous a
 - No: **Withdrawing when wallet state ≠ ACTIVE** — hard gate
 - No: **Withdrawing on non-withdrawal days** — P175 gate
 - No: **Admin withdrawing money** — Constitution §3: "Admin can put money IN but cannot take money OUT"
+- No: **Admin modifying bank account** — Constitution §3: phone number and bank account are identity — Owner only (INV-PS-24). Admin can view bank account details but cannot add, change, or deactivate.
 - No: **Transferring deposit back to wallet** — one-way transfer only (wallet→deposit per §4.6)
 
 ---
@@ -344,15 +347,15 @@ For each CSP question:
 
 | Template field | Source | Verified |
 |---|---|---|
-| §2.2 Wallet state enum | Payment OS v2.0.1 §4.1 (ACTIVE/HOLD/FROZEN/SETTLING/CLOSED) | Exact match |
-| §2.2 Three-balance model | Payment OS v2.0.1 §4.4 (WALLET_BALANCE/RESERVED_FOR_SETTLEMENT/AVAILABLE_BALANCE) | Exact match |
-| §2.2 Withdrawal outcome | Payment OS v2.0.1 §4.5 (COMPLETED/FAILED — no INITIATED) | Exact match |
-| §2.2 Wallet mutation priority | Payment OS v2.0.1 §4.4 (5-level priority order) | Exact match |
+| §2.2 Wallet state enum | Payment OS v2.1 §4.1 (ACTIVE/HOLD/FROZEN/SETTLING/CLOSED) | Exact match |
+| §2.2 Three-balance model | Payment OS v2.1 §4.4 (WALLET_BALANCE/RESERVED_FOR_SETTLEMENT/AVAILABLE_BALANCE) | Exact match |
+| §2.2 Withdrawal outcome | Payment OS v2.1 §4.5 (COMPLETED/FAILED — no INITIATED) | Exact match |
+| §2.2 Wallet mutation priority | Payment OS v2.1 §4.4 (5-level priority order) | Exact match |
 | §2.2 Deposit entry types | Payment OS §7.2 (7 types + SETTLEMENT_RELEASE) | Exact match |
 | §2.2 Compensation posture | Compensation OS §3 (5 states) | Exact match |
 | §3.1 All states | OS enum values — no invention | Verified |
-| §4.1 Withdrawal action | Payment OS v2.0.1 §4.5 atomic debit-execute-or-rollback | Verified |
-| §4.1 Cross-ledger transfer | Payment OS v2.0.1 §4.6 (gate: AVAILABLE_BALANCE per INV-PS-20) | Verified |
+| §4.1 Withdrawal action | Payment OS v2.1 §4.5 atomic debit-execute-or-rollback | Verified |
+| §4.1 Cross-ledger transfer | Payment OS v2.1 §4.6 (gate: AVAILABLE_BALANCE per INV-PS-20) | Verified |
 | §4.1 Permission: Owner only withdraw | Constitution §3: "Admin cannot take money OUT" | Verified |
 | §4.1 Permission: Admin can transfer | Constitution §3: "Admin can add money (deposits)" | Verified |
 | §7 Non-scope | Payment OS §2.2 boundary + BDN-SYSTEM-01 | Verified |
@@ -361,10 +364,22 @@ For each CSP question:
 | §3.2 SETTLING trigger | Payment OS §4.2: "Any state → SETTLING: On exit trigger from Exit OS" | Verified |
 | §3.2 CLOSED trigger | Payment OS §4.2: "SETTLING → CLOSED: On final tranche + reconciliation, OR P36 forced closure" | Verified |
 
+| §4.1 Bank account action | Payment OS v2.1 §4.8: Owner-only, ACTIVE/INACTIVE states, settlement-cycle binding | Verified |
+| §4.1 Withdrawal gate: bank account | Payment OS v2.1 §4.5 step 1 + §4.4 Withdrawal Window (INV-PS-23) | Verified |
+| §4.2 Admin bank restriction | Payment OS v2.1 §4.8: "Admin can view but cannot modify" (INV-PS-24) | Verified |
+| §2.2 Canonical wallet entry types | Payment OS v2.1 §4.4 Wallet Ledger Entry Types (10 types, authoritative enum) | Verified |
+| §2.2 DEPOSIT_FORFEITURE entry type | Payment OS v2.1 §7.2 (ASSET_LIABILITY_SETTLED trigger) | Verified |
+| §2.4 Bank account events | Payment OS v2.1 §4.8: BANK_ACCOUNT_ADDED, BANK_ACCOUNT_DEACTIVATED | Verified |
+| INV-PS-22 | Single Active Bank Account — at most 1 ACTIVE per CSP | Verified |
+| INV-PS-23 | Withdrawal Requires Bank Account — NO_BANK_ACCOUNT rejection | Verified |
+| INV-PS-24 | Owner-Only Bank Modification — Admin view only | Verified |
+| INV-PS-25 | Settlement-Cycle Bank Binding — mid-cycle changes next cycle | Verified |
+
 **Gaps flagged:** None. All 5 CSP questions trace to OS authority.
 
 ---
 
-*Wallet Module Design v1.1 | April 5, 2026 | Template v1.3*
-*Primary OS: Payment & Settlement OS v2.0.1 LOCKED*
+*Wallet Module Design v1.2 | April 6, 2026 | Template v1.3*
+*Primary OS: Payment & Settlement OS v2.1 LOCKED*
 *v1.0→v1.1: Updated for Payment OS v1.8→v2.0.1. INITIATED state removed. Atomic withdrawal. Enforcement removed as direct dependency. Mutation priority added. Cross-ledger gate = AVAILABLE_BALANCE. FROZEN exit follows posture mapping.*
+*v1.1→v1.2: Updated for Payment OS v2.0.1→v2.1. Bank account entity added (§4.8: Owner-only add/change/deactivate, INV-PS-22/23/24/25). Withdrawal gate includes active bank account (NO_BANK_ACCOUNT). Wallet ledger entry types now canonical authoritative enum (10 types). DEPOSIT_FORFEITURE added to deposit entries. BANK_ACCOUNT_ADDED/DEACTIVATED events added. Struck-through INITIATED row removed from §3.4.*

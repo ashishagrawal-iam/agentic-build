@@ -1,7 +1,7 @@
 # Surface Contract Agent — Operating Instructions
 
 **Status:** ACTIVE
-**Version:** v1.3
+**Version:** v1.4
 **Created:** 2026-04-05
 **Updated:** 2026-04-05
 **Purpose:** Given a filled Module Template + relevant OS docs, produce one file with four sections: Response JSON, Label Key Registry, Invariants, Behavioral Assertions.
@@ -301,6 +301,7 @@ Run before submitting any contract version:
 | **§4 terminology vs locked contract** | §4 assertion language must match locked §1-§3 terminology. If Module Template uses pre-fix language (e.g., "investigation") but locked contract uses OS term (e.g., "FINANCIAL_HOLD"), use the contract term. Locked contract supersedes module template for terminology. |
 | **§4 citation accuracy** | Every failure signal citation must reference the correct state's §6 row. If §6 doesn't have an entry for a state, derive from §3.3 + §3.5 and note the gap — do not borrow another state's citation. |
 | **§4 determinism test** | Every active state has exactly one correct outcome or is flagged semi-deterministic with primary path specified. |
+| **Cross-endpoint consistency** | When multiple endpoints share an enum, priority order, or gate logic (e.g., GET blockedReason vs POST rejection reason), verify they use the same canonical order and would report the same value for any given system state. One canonical order — never display-priority for GET and security-priority for POST. |
 
 ---
 
@@ -315,10 +316,12 @@ Run before submitting any contract version:
 | v1.0 | 4 of 5 DQs answerable from inputs | Run 5-step DQ pre-check before asking founder |
 | v1.1 | HOLD described as allowing withdrawal | Flag as BLOCKED_CONFLICT. Re-verify ALL behavioral claims in corrections against OS. |
 | v1.2 | WRITE_OFF entry type missing from OS | If not in OS enum table, flag PENDING_CONFIRMATION |
+| v3.0 | GET blockedReason priority ≠ POST gate order | Cross-endpoint consistency check (#14): shared enums/priorities must use one canonical order across all endpoints |
 
 ---
 
-*Surface Contract Agent Instructions v1.3 | April 5, 2026*
+*Surface Contract Agent Instructions v1.4 | April 6, 2026*
+*v1.3 → v1.4 changes: (1) Check #14 added: Cross-endpoint consistency — shared enums/priorities must use one canonical order. (2) Lessons learned: v3.0 GET/POST priority order divergence.*
 *v1.2 → v1.3 changes: (1) Hard Rule 6 rewritten — OS authoritative for compilation, founder conflicts flagged as BLOCKED_CONFLICT, not silently resolved. (2) "System response" + "Design implication" removed from §4 assertion block, replaced with "Structural consequence" — prevents agent inventing mechanics. Design implication belongs to UX Agent. (3) Allowed deviations tightened — must be explicitly in Module Template §3.2/§3.5, no inferred paths.*
 *v1.1 → v1.2 changes: Removed UX Skills from INPUT and §4 validation. §4 is pure compilation from Module Template.*
 *v1.0 → v1.1 changes: Added §4 Behavioral Assertions (process, format, source mapping, determinism test).*

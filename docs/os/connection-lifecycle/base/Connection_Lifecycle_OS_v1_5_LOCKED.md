@@ -1,4 +1,4 @@
-# Connection Lifecycle OS v1.5 (LOCKED)
+# Connection Lifecycle OS v1.6 (LOCKED)
 
 **Wave:** 2
 **Status:** LOCKED
@@ -433,6 +433,7 @@ This OS was deferred from Wave 1 because it depends on the governance spine bein
 | Capacity OS v1.6 | `CL_CONNECTION_PAUSED` / `CL_DEACTIVATION_INITIATED` | Active count -1 per zone |
 | Custody OS v1.8 | `CL_DEACTIVATION_INITIATED` | Asset recovery process begins |
 | CAEO v1.2 | `CL_CONNECTION_ACTIVATED`, `CL_CONNECTION_PAUSED` | Customer recharge authority — consumes activation and pause signals for customer recharge eligibility (A7). |
+| QS (Quality Service) | `CL_INSTALLATION_QUALITY_SIGNAL` | Installation integrity domain measurement. Emitted exactly once per connection lifetime on successful T2 (activation_source = INITIAL only). |
 | Dashboard OS (pending) | All state change signals | Visibility for CSP, ops, management |
 
 ---
@@ -1213,6 +1214,32 @@ Emitted on reassignment. Attribute update, not state transition.
 
 ---
 
+#### S-10: CL_INSTALLATION_QUALITY_SIGNAL
+
+Emitted exactly once per connection lifetime, on successful T2 transition (PENDING_INSTALL -> ACTIVE via CUSTOMER_INSTALLATION_CONFIRMED, activation_source = INITIAL only). Provides installation integrity facts to the Quality Service for domain measurement. Must NOT be emitted on PAUSED -> ACTIVE resume (activation_source = RESUME), duplicate retry activations, or any subsequent ACTIVE transitions.
+
+**Class:** FACT
+**Emitter:** CLS (Connection Lifecycle Service)
+**Entity scope:** connection
+**Partition key:** connection_id
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| *(base schema)* | | | |
+| `connection_id` | string (UUID) | Required | Connection that completed installation. |
+| `csp_id` | string (UUID) | Required | CSP who performed the installation. |
+| `install_completed_on_time` | boolean | Required | `true` if `CUSTOMER_INSTALLATION_CONFIRMED.confirmed_at` was within P74 window from `INSTALLATION_COMPLETE` timestamp; `false` otherwise. Derived directly from T2 gate validation result — no separate computation. |
+| `rework_required` | boolean | Required | `true` if this connection had prior `INSTALLATION_FAILED` cycles before successful T2. |
+| `retry_count` | integer | Required | Number of prior PENDING_INSTALL -> REQUESTED cycles (P78 retry count) for this connection. `0` if first-time success. |
+| `activated_at` | string (ISO-8601 UTC) | Required | Timestamp of successful ACTIVE transition. |
+| `activation_event_ref` | string (UUID) | Required | `event_id` of the `CUSTOMER_INSTALLATION_CONFIRMED` event that triggered T2. Idempotency anchor. |
+
+**Idempotency rule:** `CL_INSTALLATION_QUALITY_SIGNAL` is emitted exactly once per connection lifetime. Idempotency key: `connection_id` + `activation_event_ref`. Must NOT re-emit on: PAUSED -> ACTIVE resume (`activation_source = RESUME`), duplicate retry activations, or any subsequent ACTIVE transitions. Guard enforced at CLS level before emission.
+
+**Consumed by:** QS (Quality Service) — required consumer for Installation Integrity domain measurement.
+
+---
+
 ### Part 3: Connection Object Schema
 
 The connection object maintained by CL OS carries these attributes at all times (INV-CLO-11):
@@ -1378,6 +1405,7 @@ Governance rules are in the base CL OS document. This appendix translates them i
 - Cancel P74 timer
 - Emit `CL_CONNECTION_ACTIVATED(activation_source = INITIAL)`
 - Consumers: Compensation OS (indirect via recharge eligibility), Quality OS (measurement begins), Capacity OS (active count +1)
+- On successful T2 activation (`activation_source = INITIAL`): emit `CL_INSTALLATION_QUALITY_SIGNAL` with `install_completed_on_time` derived from T2 P74 window validation result. Do not emit on PAUSED -> ACTIVE resume. See Appendix A S-10 for full payload specification.
 
 **State-scoped precedence:** If `CUSTOMER_INSTALLATION_CONFIRMED` and `INSTALLATION_FAILED` arrive with identical timestamps, `CUSTOMER_INSTALLATION_CONFIRMED` takes precedence.
 
@@ -1689,7 +1717,8 @@ Bilateral signal compatibility is governed by RA v2.7, ESR v2.7, and Scaffold v2
 | **v1.3** | **2026-03-23** | **Amendment (Step 1.5 Round 2): (1) T8 timeout-only amendment — early-completion branch (ALL_CONFIRMED) deferred. DEACTIVATION_COMPLETE is timer-generated only (TIMEOUT_P77). custody_confirmed and compensation_confirmed fields removed from E-13 payload. ALL_CONFIRMED removed from Completion Type enum. TRD-CLO-05 updated. (2) activationSource enum normalized — FIRST_ACTIVATION renamed to INITIAL, INSTALLATION_COMPLETE renamed to INITIAL, RECHARGE_CONFIRMED renamed to RESUME. Reason: truth-layer drift from Round 1 spec fixes — OS amended to match confirmed decisions.** | **Satyam + Claude** |
 | **v1.4** | **2026-04-06** | **Reconciliation amendment pass (4 decisions LOCKED): (1) B-CL-1: Adopted OI-CLS-02 — T2 trigger changed from INSTALLATION_COMPLETE to CUSTOMER_INSTALLATION_CONFIRMED throughout body text and state machine. Customer App confirmation is the sole activation gate; CSP-reported INSTALLATION_COMPLETE starts the P74 window only. E-03 payload updated. Source Authority Matrix updated (CUSTOMER_APP). (2) B-CL-2: Auto-trigger deactivation on P78 retry exhaustion. New deterministic transition T12: PENDING_INSTALL -> PENDING_DEACTIVATION on RETRY_EXHAUSTION_DEACTIVATION (system-generated when P78 exhausted). Replaces manual ops review path. RETRY_EXHAUSTION added to Deactivation Reason enum. (3) A7: CAEO v1.2 added to Writes-To (S6.3). CAEO consumes CL_CONNECTION_ACTIVATED and CL_CONNECTION_PAUSED. S-03 and S-04 consumer lists updated. CAEO version bumped from v1.0 to v1.1 throughout. (4) A4: Exit OS cross-OS signals verified — SYSTEM_DEACTIVATION already registered in reads-from; no additional Exit OS signals (EXIT_INITIATED etc.) consumed by CL OS. No change required.** | **Satyam + Claude** |
 | **v1.5** | **2026-04-06** | **Round 3 amendment pass (2 fixes): (1) S1-2: E-04 validation fix — removed contradictory "connection enters REQUESTED first" language on P78 exhaustion. T12 fires directly from PENDING_INSTALL -> PENDING_DEACTIVATION. When retry_count >= P78, INSTALLATION_FAILED is rejected (no transition to REQUESTED). System generates RETRY_EXHAUSTION_DEACTIVATION. Appendix B T3 verification updated to match. (2) CL-F1 (mechanical): INSTALLATION_COMPLETE defined as a named execution-layer event in S7.3. Not a state transition trigger — CSP installation completion report that starts the P74 window. Standardizes all references.** | **Satyam + Claude** |
+| **v1.6** | **2026-04-08** | **CL_INSTALLATION_QUALITY_SIGNAL added: emitted exactly once per connection on successful T2 activation (CUSTOMER_INSTALLATION_CONFIRMED). Payload: connection_id, csp_id, install_completed_on_time, rework_required, retry_count, activated_at, activation_event_ref. Consumer: QS.** | **Satyam + Claude** |
 
 ### Lock Status
 
-**This document is LOCKED (v1.5).** States (6) unchanged. Transitions (12) unchanged. E-04 validation corrected — T12 fires directly from PENDING_INSTALL (no intermediate REQUESTED on P78 exhaustion). INSTALLATION_COMPLETE formally defined as named execution-layer event in S7.3. Changes to states, transitions, invariants, or signal contracts require formal amendment process with consultant review and founder decision.
+**This document is LOCKED (v1.6).** States (6) unchanged. Transitions (12) unchanged. E-04 validation corrected — T12 fires directly from PENDING_INSTALL (no intermediate REQUESTED on P78 exhaustion). INSTALLATION_COMPLETE formally defined as named execution-layer event in S7.3. Changes to states, transitions, invariants, or signal contracts require formal amendment process with consultant review and founder decision.

@@ -1,12 +1,12 @@
-# Wiom Event Schema Registry v2.25
+# Wiom Event Schema Registry v2.26
 
 **Status:** LOCKED
-**Date:** April 7, 2026
-**Supersedes:** v2.24 (April 7, 2026)
-**Depends On:** Runtime Architecture v2.13 (LOCKED), all locked OSes, BDN v2.4 FINAL, CAEO v1.2, CRV-SPEC-01, Compensation OS v2.3, ACS OS v1.8, Quality OS v1.13, Payment OS v3.3, D&A OS v1.8
+**Date:** April 8, 2026
+**Supersedes:** v2.25 (April 7, 2026)
+**Depends On:** Runtime Architecture v2.13 (LOCKED), all locked OSes, BDN v2.4 FINAL, CAEO v1.2, CRV-SPEC-01, Compensation OS v2.3, ACS OS v1.8, Quality OS v1.14, Payment OS v3.3, D&A OS v1.9, CL OS v1.6
 **Extends:** Runtime Architecture v2.13 Section 5 Event Authority Registry
-**Governs:** Payload contracts for all 122 canonical events (120 active + 1 deprecated + 1 internal reclassification note) + 3 internal events in the Wiom OS universe
-**Amendment Note (v2.25):** S2/S3 cross-OS audit remediation — batch fix. (1) camelCase fixes: RECHARGE_CONFIRMED `detectionSource` → `detection_source`; COMPLAINT_RESOLUTION_SIGNAL `lineageId` → `lineage_id`, `isReopen` → `is_reopen`, `reopenCount` → `reopen_count`. event_version bumped. (2) Source OS version refs updated: CL events v1.2→v1.5, SR events v1.0→v1.4, Enforcement events v1.5→v1.9, Exit events v1.6→v1.10, CAEO events v1.0→v1.2. (3) Consumer list fixes: SRS added to CL_CONNECTION_DEACTIVATED; CAES added to CL_DEACTIVATION_INITIATED. (4) DEVICE_DEPLOYED: clarification note added — delivered via CUSTODY_STATE_CHANGED (new_state=DEPLOYED), not a standalone ESR event. (5) CAEO_ACCESS_STATE_CHANGED field `transition_reason` → `transition_id` with T-code enum per CAEO v1.2 §6. (6) D&A signal classification: +2 new events (ZONE_DEMAND_PRESSURE, EMERGENCY_OVERRIDE_WATCHDOG_FIRED). (7) REALLOCATION_INITIATED registered (DAS emitter, ACS consumer). Canonical count 120→122.
+**Governs:** Payload contracts for all 126 canonical events (124 active + 1 deprecated + 1 internal reclassification note) + 3 internal events in the Wiom OS universe
+**Amendment Note (v2.26):** RC-08/RC-09 canonicalization pass. (1) Consumer list fixes: QUAL_STATE_INSUFFICIENT_DATA +ES/XS/CIS, QUAL_STATE_NON_COMPLIANT +XS, ASSET_LIABILITY_SETTLED +PS, SYSTEM_CHANGE_NOTICE/CHANGE_ACKNOWLEDGED/CUSTOMER_ENTITLEMENT_EXTENDED +projection layer. (2) New events: CL_INSTALLATION_QUALITY_SIGNAL (CLS, FACT), QUAL_PATTERN_DETECTED (QS, FACT), ALLOC_CONNECTION_COUNT_UPDATED (DAS, FACT), EXPOSURE_STATE (DAS, PROJECTION). Canonical count 122→126.
 
 ---
 
@@ -138,9 +138,9 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 ### 3.1 Connection Lifecycle OS (CLS)
 
 **Service:** Connection Lifecycle Service (CLS)
-**OS:** Connection Lifecycle OS v1.5 (LOCKED)
+**OS:** Connection Lifecycle OS v1.6 (LOCKED)
 **Entity scope for all CLS events:** connection (except where noted)
-**Events:** 9 (7 Facts + 2 Internal)
+**Events:** 10 (8 Facts + 2 Internal)
 
 ---
 
@@ -443,6 +443,39 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 
 ---
 
+#### EVENT: CL_INSTALLATION_QUALITY_SIGNAL
+
+1. **Event name:** `CL_INSTALLATION_QUALITY_SIGNAL`
+2. **Authoritative emitter:** CLS (Connection Lifecycle Service)
+3. **Event class:** FACT
+4. **Source OS:** Connection Lifecycle OS v1.6
+5. **Consumers:** QS (required — Installation Integrity domain measurement)
+6. **Entity scope:** connection
+7. **Partition key:** connection_id
+
+8. **Base envelope:** Standard (Section 1)
+
+9. **Payload fields:**
+
+| Field | Type | Required | Description | Source |
+|---|---|---|---|---|
+| `connection_id` | UUID | Yes | Connection that completed installation | CL OS v1.6 T2 |
+| `csp_id` | UUID | Yes | CSP who performed the installation | CL OS v1.6 T2 |
+| `install_completed_on_time` | Boolean | Yes | true if CUSTOMER_INSTALLATION_CONFIRMED.confirmed_at within P74 window from INSTALLATION_COMPLETE timestamp; false otherwise. Derived from T2 gate validation. | CL OS v1.6 T2 |
+| `rework_required` | Boolean | Yes | true if connection had prior INSTALLATION_FAILED cycles before successful T2 | CL OS v1.6 P78 |
+| `retry_count` | Integer | Yes | Number of prior PENDING_INSTALL to REQUESTED cycles. 0 if first-time success. | CL OS v1.6 P78 |
+| `activated_at` | ISO-8601 UTC | Yes | Timestamp of successful ACTIVE transition | CL OS v1.6 T2 |
+| `activation_event_ref` | UUID | Yes | event_id of the CUSTOMER_INSTALLATION_CONFIRMED that triggered T2. Idempotency anchor. | CL OS v1.6 T2 |
+
+10. **Required fields:** All fields above
+11. **Optional fields:** None
+12. **Validation failures:** activation_event_ref absent -> reject. retry_count < 0 -> reject.
+13. **Replay notes:** FACT. Exactly once per connection lifetime. Idempotency key: connection_id + activation_event_ref. Must NOT re-emit on PAUSED->ACTIVE resume (activation_source=RESUME), duplicate activations, or any subsequent ACTIVE transitions.
+14. **Version notes:** event_version = 1.
+15. **Source references:** CL OS v1.6 T2 transition, OI-CLS-02
+
+---
+
 ### 3.2 Demand & Allocation OS (DAS)
 
 **Service:** Demand & Allocation Service (DAS)
@@ -654,7 +687,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** QS
 3. **Event class:** FACT
 4. **Source OS:** Quality OS v1.12
-5. **Consumers:** ES (required), DAS (required), CIS (required), CCS, projection layer (non-required)
+5. **Consumers:** ES (required), XS (required), DAS (required), CIS (required), CCS, projection layer (non-required)
 6. **Entity scope:** csp
 7. **Partition key:** csp_id
 
@@ -716,7 +749,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** QS
 3. **Event class:** FACT
 4. **Source OS:** Quality OS v1.12
-5. **Consumers:** projection layer (non-required)
+5. **Consumers:** ES (required), XS (required), CIS (required), CS (required), projection layer (non-required)
 6. **Entity scope:** csp
 7. **Partition key:** csp_id
 
@@ -949,7 +982,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** XS
 3. **Event class:** FACT
 4. **Source:** Team Audit Response, Session 4
-5. **Consumers:** CS (required), DAS (required), ACS (required), projection layer (non-required)
+5. **Consumers:** CS (required), DAS (required), ACS (required), CCS (required), projection layer (non-required)
 6. **Entity scope:** csp
 7. **Partition key:** csp_id
 
@@ -1855,7 +1888,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Event class:** FACT
 3. **Authoritative emitter:** ES
 4. **Entity scope:** csp
-5. **Consumers:** CS (required), DAS (required), projection layer (non-required) (CSP_ENFORCEMENT_VIEW)
+5. **Consumers:** CS (required), DAS (required), XS (required), projection layer (non-required) (CSP_ENFORCEMENT_VIEW)
 6. **Partition key:** csp_id
 7. **When emitted:** Whenever the authoritative outward enforcement posture changes for a CSP. One event per posture change.
 
@@ -2285,6 +2318,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** ACS (Asset Custody Service)
 3. **Event class:** FACT
 4. **Source:** BDN-ACS-01, ACS OS v1.6
+5. **Consumers:** PS (required)
 
 **Payload fields:**
 
@@ -3206,6 +3240,36 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 
 ---
 
+#### EVENT: QUAL_PATTERN_DETECTED
+
+1. **Event name:** `QUAL_PATTERN_DETECTED`
+2. **Authoritative emitter:** QS (Quality Service)
+3. **Event class:** FACT
+4. **Source OS:** Quality OS v1.14
+5. **Consumers:** DAS (required), CCS (required), projection layer (non-required)
+6. **Entity scope:** csp
+7. **Partition key:** csp_id
+
+8. **Base envelope:** Standard (Section 1)
+
+9. **Payload fields:**
+
+| Field | Type | Required | Description | Source |
+|---|---|---|---|---|
+| `csp_id` | UUID | Yes | CSP whose quality pattern crossed threshold | Quality OS v1.14 |
+| `pattern_type` | String | Yes | Machine-readable pattern identifier (e.g., CHRONIC_AT_RISK, SUSTAINED_NON_COMPLIANT) | Quality OS v1.14 |
+| `cycle_count` | Integer | Yes | Number of consecutive cycles meeting pattern threshold | Quality OS v1.14 |
+| `domain` | Enum: INSTALLATION_INTEGRITY / SERVICE_RESOLUTION / SERVICE_STABILITY / COMPLAINT_EXPERIENCE | No | SLA domain if pattern is domain-specific | Quality OS v1.14 |
+| `confirmed_at` | ISO-8601 UTC | Yes | Timestamp when pattern threshold was confirmed | Quality OS v1.14 |
+
+10. **Required fields:** csp_id, pattern_type, cycle_count, confirmed_at
+11. **Optional fields:** domain
+12. **Validation failures:** cycle_count < 1 -> reject. pattern_type empty -> reject.
+13. **Replay notes:** FACT. Reconstruct pattern detection history per csp_id.
+14. **Version notes:** event_version = 1.
+
+---
+
 ### 3.14 D&A OS -- Additional Events (BDN v2.7)
 
 ---
@@ -3420,7 +3484,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** DAS
 3. **Event class:** FACT
 4. **Source OS:** Demand & Allocation OS v1.8 §7.2
-5. **Consumers:** ACS (required — triggers DEPLOYED → REASSIGNED custody transition)
+5. **Consumers:** ACS (required — triggers DEPLOYED → REASSIGNED custody transition), SRS (required)
 6. **Entity scope:** connection
 7. **Partition key:** connection_id
 
@@ -3438,6 +3502,62 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 **Governance:** ACS guard (AC-J1): REALLOCATION_INITIATED is rejected if connection is still active (deactivation signal not yet received). D&A OS must guarantee deactivation before emitting REALLOCATION_INITIATED.
 
 **Note on DEVICE_DEPLOYED:** CL OS v1.5 consumes `DEVICE_DEPLOYED` as supporting evidence for installation confirmation. In the ESR, DEVICE_DEPLOYED is delivered via `CUSTODY_STATE_CHANGED` (new_state = DEPLOYED). It is not a standalone canonical event — it is a specific state transition within CUSTODY_STATE_CHANGED. No separate ESR registration required.
+
+---
+
+#### EVENT: ALLOC_CONNECTION_COUNT_UPDATED
+
+1. **Event name:** `ALLOC_CONNECTION_COUNT_UPDATED`
+2. **Authoritative emitter:** DAS (Demand & Allocation Service)
+3. **Event class:** FACT
+4. **Source OS:** D&A OS v1.9
+5. **Consumers:** QS (required), projection layer (non-required)
+6. **Entity scope:** csp
+7. **Partition key:** csp_id
+
+8. **Base envelope:** Standard (Section 1)
+
+9. **Payload fields:**
+
+| Field | Type | Required | Description | Source |
+|---|---|---|---|---|
+| `csp_id` | UUID | Yes | CSP whose connection count changed | D&A OS v1.9 |
+| `active_connection_count` | Integer | Yes | Current count of active connections for this CSP | D&A OS v1.9 |
+| `observed_at` | ISO-8601 UTC | Yes | Timestamp of observation | D&A OS v1.9 |
+
+10. **Required fields:** csp_id, active_connection_count, observed_at
+11. **Optional fields:** None
+12. **Validation failures:** active_connection_count < 0 -> reject.
+13. **Replay notes:** FACT. Latest event per csp_id is authoritative for connection count.
+14. **Version notes:** event_version = 1.
+
+---
+
+#### EVENT: EXPOSURE_STATE
+
+1. **Event name:** `EXPOSURE_STATE`
+2. **Authoritative emitter:** DAS (Demand & Allocation Service)
+3. **Event class:** PROJECTION
+4. **Source OS:** D&A OS v1.8
+5. **Consumers:** projection layer (non-required)
+6. **Entity scope:** csp
+7. **Partition key:** csp_id
+
+8. **Base envelope:** Standard (Section 1)
+
+9. **Payload fields:**
+
+| Field | Type | Required | Description | Source |
+|---|---|---|---|---|
+| `csp_id` | UUID | Yes | CSP whose exposure state changed | D&A OS v1.8 |
+| `zone_id` | String | Yes | Zone context | D&A OS v1.8 |
+| `exposure_level` | String | Yes | Current exposure classification | D&A OS v1.8 |
+| `updated_at` | ISO-8601 UTC | Yes | Timestamp | D&A OS v1.8 |
+
+10. **Required fields:** csp_id, zone_id, exposure_level, updated_at
+11. **Optional fields:** None
+12. **Replay notes:** PROJECTION. Advisory only — must not trigger OS state transitions per ESR-11.
+13. **Version notes:** event_version = 1.
 
 ---
 
@@ -3539,6 +3659,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** NS4 (config-svc) — governance/config surface
 3. **Event class:** FACT
 4. **Source:** BDN-VIS-01
+5. **Consumers:** projection layer (non-required)
 
 **Payload fields:**
 
@@ -3561,6 +3682,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 4. **Entity scope:** csp
 5. **Partition key:** csp_id
 6. **Source:** BDN-VIS-01
+7. **Consumers:** projection layer (non-required)
 
 **Payload fields:**
 
@@ -3608,6 +3730,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 2. **Authoritative emitter:** CAES
 3. **Event class:** FACT
 4. **Source:** CAEO v1.2 Section 6 T7
+5. **Consumers:** projection layer (non-required)
 
 **Payload fields:**
 
@@ -3697,7 +3820,7 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 
 | Source | Event Count | Classes |
 |---|---|---|
-| Connection Lifecycle OS (CLS) | 9 | 7 Facts, 2 Internal |
+| Connection Lifecycle OS (CLS) | 10 | 8 Facts, 2 Internal |
 | Demand & Allocation OS (DAS) | 12 | 12 Facts |
 | Quality OS (QS) | 9 | 9 Facts |
 | Exit OS (XS) | 9 | 4 Commands, 5 Facts |
@@ -3714,12 +3837,12 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 | Customer Recharge Validator (CRV) | 3 | 3 Facts |
 | SRS Health (system-scoped) | 1 | 1 Fact |
 | Visibility OS (config/SPR layer) | 2 | 2 Facts |
-| Quality OS (additional system-scoped) | 5 | 5 Facts |
+| Quality OS (additional system-scoped) | 6 | 6 Facts |
 | Enforcement OS (system-scoped) | 1 | 1 Fact |
-| D&A OS (additional) | 6 | 6 Facts |
+| D&A OS (additional) | 8 | 7 Facts, 1 Projection |
 | telemetry-pipeline-svc | 1 | 1 Fact |
 | NS5 (strategy-ops-svc) | 1 | 1 Fact |
-| **Total** | **125** | **116 Facts (115 active + 1 deprecated), 3 Internal, 4 Commands, 2 Projections** |
+| **Total** | **129** | **120 Facts (119 active + 1 deprecated), 3 Internal, 4 Commands, 3 Projections** |
 
 ---
 
@@ -3806,6 +3929,8 @@ Events are organised by source OS. Within each OS, Facts precede Commands, which
 
 | v2.25 | April 7, 2026 | LOCKED | **S2/S3 cross-OS audit remediation — batch fix.** (1) camelCase fixes: RECHARGE_CONFIRMED `detectionSource`→`detection_source`; COMPLAINT_RESOLUTION_SIGNAL `lineageId`→`lineage_id`, `isReopen`→`is_reopen`, `reopenCount`→`reopen_count`. (2) Source OS version refs updated: CL v1.2→v1.5, SR v1.0→v1.4, Enforcement v1.5→v1.9, Exit v1.6→v1.10, CAEO v1.0→v1.2. (3) Consumer list fixes: SRS added to CL_CONNECTION_DEACTIVATED; CAES added to CL_DEACTIVATION_INITIATED. (4) DEVICE_DEPLOYED clarification note: delivered via CUSTODY_STATE_CHANGED (new_state=DEPLOYED). (5) CAEO_ACCESS_STATE_CHANGED: `transition_reason`→`transition_id` with T-code enum per CAEO v1.2 §6. (6) D&A signal classification: +3 new events (ZONE_DEMAND_PRESSURE, EMERGENCY_OVERRIDE_WATCHDOG_FIRED, REALLOCATION_INITIATED). Canonical count 120→122. Depends on: D&A OS v1.8, ACS OS v1.8, CAEO v1.2, SR OS v1.4, CL OS v1.5, Exit OS v1.10, Enforcement OS v1.9. |
 
+| v2.26 | April 8, 2026 | LOCKED | **RC-08/RC-09 canonicalization pass.** (1) Consumer list fixes: QUAL_STATE_INSUFFICIENT_DATA +ES/XS/CIS, QUAL_STATE_NON_COMPLIANT +XS, ASSET_LIABILITY_SETTLED +PS, SYSTEM_CHANGE_NOTICE/CHANGE_ACKNOWLEDGED/CUSTOMER_ENTITLEMENT_EXTENDED +projection layer. (2) New events: CL_INSTALLATION_QUALITY_SIGNAL (CLS, FACT), QUAL_PATTERN_DETECTED (QS, FACT), ALLOC_CONNECTION_COUNT_UPDATED (DAS, FACT), EXPOSURE_STATE (DAS, PROJECTION). Canonical count 122→126. Depends on: CL OS v1.6, Quality OS v1.14, D&A OS v1.9. |
+
 ---
 
-*Wiom Event Schema Registry v2.25 -- LOCKED -- April 7, 2026 -- Wiom Internal*
+*Wiom Event Schema Registry v2.26 -- LOCKED -- April 8, 2026 -- Wiom Internal*

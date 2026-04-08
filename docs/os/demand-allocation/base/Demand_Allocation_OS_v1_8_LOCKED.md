@@ -1,4 +1,4 @@
-# Demand & Allocation OS v1.8 (LOCKED)
+# Demand & Allocation OS v1.9 (LOCKED)
 
 **Wave:** 2
 **Status:** LOCKED — April 7, 2026
@@ -616,8 +616,8 @@ This OS was deferred from Wave 1 because it depends on the governance spine (Qua
 | Exit OS v1.10 | `ALLOC_STATE_ZONE_SUPPLY` | Zone supply critically low (S4 condition input) |
 | Compensation OS v2.3 | Connection count changes per CSP | Stock change → income recalculation |
 | Compensation OS v2.3 | Reallocation events (CSP gained/lost connection) | Settlement trigger for outgoing CSP |
-| Quality OS v1.12 | `DECLINE_PATTERN_{CSP_ID}` | Decline/timeout event signal for pattern evaluation |
-| Enforcement OS v1.9 | `DECLINE_PATTERN_{CSP_ID}` | Decline/timeout event signal for participation pattern evaluation under P6 |
+| Quality OS v1.12 | `DECLINE_PATTERN` | Decline/timeout event signal for pattern evaluation. Dynamic identifier (csp_id) is a payload field per ESR Section 2 normalization. |
+| Enforcement OS v1.9 | `DECLINE_PATTERN` | Decline/timeout event signal for participation pattern evaluation under P6. Dynamic identifier (csp_id) is a payload field per ESR Section 2 normalization. |
 | Enforcement OS v1.9 | `LOW_CONVERSION_PATTERN_DETECTED` | CSP conversion rate below threshold for sustained sample |
 | Data Access & Dashboard OS (pending) | Exposure State per CSP | CSP-facing visibility |
 | Data Access & Dashboard OS (pending) | Zone allocation metrics + concentration alerts | Internal analytics + diagnostic |
@@ -644,16 +644,11 @@ The following signals are defined in interface contract but source OS is not yet
 
 | Source | Signal / Data | Binding | Frequency |
 |---|---|---|---|
-| Quality OS v1.12 | `SLA_STATE_{CSP_ID}` | At allocation event | Per event |
-| Quality OS v1.12 | `SLA_PATTERN_{CSP_ID}` (rolling cycle history) | At exposure recalculation | Per cycle |
 | Enforcement OS v1.9 | `ENFORCEMENT_POSTURE_UPDATED` (posture_state: ACTIVE / RESTRICTED / SUSPENDED / TERMINATED) | At allocation event | Per event |
-| Exit OS v1.10 | `EXIT_STATE_{CSP_ID}` (S0–S6) | At allocation event | Per event |
-| Exit OS v1.10 | `EXIT_RISK_{CSP_ID}` (R0/R1/R2) | At allocation event | Per event |
 | Exit OS v1.10 | Reallocation trigger (connection IDs requiring reroute) | Event-driven push | On exit state change |
-| Capacity & Coverage OS | `ZONE_DEFINITION_{ZONE_ID}` | At allocation event | Per event |
-| Capacity & Coverage OS | `CSP_ZONE_ELIGIBILITY_{CSP_ID}_{ZONE_ID}` | At allocation event | Per event |
-| Capacity & Coverage OS | `ZONE_CLASSIFICATION_{ZONE_ID}` (ZC-A/B/C) | At cycle boundary | Per cycle (governs P59 multiplier for INV-DAO-16 escalation) |
-| Asset Custody OS v1.8 | `DEVICE_AVAILABILITY_{CSP_ID}` | At allocation event | Per event |
+| Capacity & Coverage OS | `ZONE_DEFINITION` | At allocation event | Per event. Dynamic identifier (zone_id) is a payload field per ESR Section 2 normalization. |
+| Capacity & Coverage OS | `CSP_ZONE_ELIGIBILITY` | At allocation event | Per event. Dynamic identifiers (csp_id, zone_id) are payload fields per ESR Section 2 normalization. |
+| Capacity & Coverage OS | `ZONE_CLASSIFICATION` (ZC-A/B/C) | At cycle boundary | Per cycle (governs P59 multiplier for INV-DAO-16 escalation). Dynamic identifier (zone_id) is a payload field per ESR Section 2 normalization. |
 | Connection Lifecycle OS v1.5 | Connection request event | Event-driven push | On demand |
 | Connection Lifecycle OS v1.5 | `CL_DEACTIVATION_INITIATED` | Event-driven push | On customer deactivation — triggers reallocation/custody update |
 | CI OS v1.6 | `CI_ROUTING_TAPER_ACTIVE` | Event-driven push | On capability intervention start |
@@ -702,13 +697,11 @@ Both tapers may be active simultaneously. Effective rate = min(CI_taper_cap, Enf
 |---|---|---|---|
 | Exit OS v1.10 | `ALLOC_STATE_ROUTING_FAILURE` | No eligible CSP found after N_retry_max attempts | Boolean per connection + zone context |
 | Exit OS v1.10 | `ALLOC_STATE_ZONE_SUPPLY` | Eligible CSPs in zone < P52 | Boolean per zone + CSP count |
-| Compensation OS v2.3 | `ALLOC_STOCK_CHANGE_{CSP_ID}` | Any connection gained or lost by CSP | +1/-1 delta + connection ID + reason code. **Note: D&A OS must NOT emit `ALLOC_STOCK_CHANGE` for reassignment events handled by CL OS. CL OS is the sole stock authority for reassignment; it emits `CL_CSP_CHANGED`. D&A OS emits only for initial allocation and de-allocation.** |
-| Quality OS v1.12 | `DECLINE_PATTERN_{CSP_ID}` | On each decline or timeout event | Event type (decline/timeout) + connection ID + timestamp. Quality OS evaluates pattern. |
-| Enforcement OS v1.9 | `DECLINE_PATTERN_{CSP_ID}` | On each decline or timeout event | Same signal as Quality OS. Enforcement OS evaluates under P6 for participation pattern. |
+| Quality OS v1.12 | `DECLINE_PATTERN` | On each decline or timeout event | Event type (decline/timeout) + connection ID + timestamp. Quality OS evaluates pattern. Dynamic identifier (csp_id) is a payload field per ESR Section 2 normalization. |
+| Enforcement OS v1.9 | `DECLINE_PATTERN` | On each decline or timeout event | Same signal as Quality OS. Enforcement OS evaluates under P6 for participation pattern. Dynamic identifier (csp_id) is a payload field per ESR Section 2 normalization. |
 | Enforcement OS v1.9 | `LOW_CONVERSION_PATTERN_DETECTED` | On eval window close when conversion rate below threshold | csp_id, zone_id, window_id, offers_claimed, installs_confirmed, conversion_rate. Consumed by Enforcement OS pattern engine. |
-| Data Access & Dashboard OS | `EXPOSURE_STATE_{CSP_ID}_{ZONE_ID}` | On exposure recalculation | Exposure band (no numeric score) |
-| Data Access & Dashboard OS | `ZONE_CONCENTRATION_ALERT_{ZONE_ID}` | When any CSP exceeds P194 threshold | Diagnostic only — CSP ID + percentage |
-| Capacity & Coverage OS | `ZONE_DEMAND_PRESSURE_{ZONE_ID}` | Per cycle | Demand/supply ratio per zone |
+| Data Access & Dashboard OS | `EXPOSURE_STATE` | On exposure recalculation | Exposure band (no numeric score). Dynamic identifiers (csp_id, zone_id) are payload fields per ESR Section 2 normalization. |
+| Capacity & Coverage OS | `ZONE_DEMAND_PRESSURE` | Per cycle | Demand/supply ratio per zone. Dynamic identifier (zone_id) is a payload field per ESR Section 2 normalization. |
 | Capacity & Coverage OS | Zone concentration/redundancy input data | D&A provides zone concentration data (eligible CSP count, zone share %, cycle count) to CCS. **CCS is the authoritative emitter** of `ZONE_REDUNDANCY_PRESSURE` and `ZONE_REDUNDANCY_CRITICAL` signals per ESR. D&A does not emit these events — it supplies the input data that CCS uses to compute and emit them. Tier 3 (3×P196 cycles): D&A self-applies ELIGIBLE_CAPPED to dominant CSP (internal action, no event emission to CCS). | Zone concentration metrics: eligible CSP count, dominant CSP zone share %, consecutive cycle count above P194 threshold. |
 | Capacity & Coverage OS | `ZONE_SUPPLY_DEFICIT_SIGNAL` | On single-provider continuity mode entry | State transition trigger (not notification). Consumed by Capacity OS only. |
 | Capacity & Coverage OS | `P46_BREACH_BY_CONTINUITY` | On P46 cap exceeded for continuity | csp_id, zone_id, breach_amount, breach_reason, source_csp_id, timestamp. Consumed by Capacity OS (tracking), Visibility (zone alert). |
@@ -716,6 +709,7 @@ Both tapers may be active simultaneously. Effective rate = min(CI_taper_cap, Enf
 | Data Access & Dashboard OS | `EMERGENCY_OVERRIDE_ACTIVATED` | On emergency override activation | scope, reason, expires_at, approved_by. |
 | Data Access & Dashboard OS | `EMERGENCY_OVERRIDE_EXPIRED` | On emergency override auto-expiration | Normal routing resumed. |
 | Data Access & Dashboard OS | `EMERGENCY_OVERRIDE_WATCHDOG_FIRED` | On watchdog timer P_DA_OVERRIDE_EXPIRY firing (fail-safe) | Watchdog forced reversion to normal routing. Primary auto-expire failed or was bypassed. |
+| Quality OS v1.12 | `ALLOC_CONNECTION_COUNT_UPDATED` | Per Quality measurement cycle | csp_id, active_connection_count, observed_at. Cadence aligned to Quality measurement cycle. |
 
 **Stock transfer authority:**
 D&A OS must not emit `ALLOC_STOCK_CHANGE` signals for reassignment events. CL OS is the sole authority for connection stock ownership change. Upon processing `REASSIGNMENT_COMPLETE`, CL OS emits `CL_CSP_CHANGED` — this is the authoritative stock transfer signal consumed by Capacity OS and Dashboard OS. D&A OS emitting a parallel stock-change signal for the same event would create duplicate processing. Suppression is an engineering implementation constraint, not a schema change.
@@ -882,7 +876,7 @@ Dampening mechanisms (all already present, but their interaction matters here):
 | **FM-DAO-08** | **CSP exits between ASSIGNED and ACCEPTED** | CSP enters exit after being assigned but before accepting | Connection immediately re-enters routing. No grace period (CSP has not yet invested). | Standard re-routing. |
 | **FM-DAO-09** | **Routing rank tie** | Two or more CSPs in same quality band with identical utilization ratio | Deterministic tiebreaker: CSP with earlier onboarding date. Never random. | Tiebreaker is logged in audit trail with full ranking context. |
 | **FM-DAO-10** | **Mass reallocation (CSP with large base exits)** | Large CSP exits, triggering reallocation of many connections simultaneously | Reallocation is batched, not simultaneous. Connections enter routing queue in deterministic priority order: **(1) ACTIVE connections with SLA at risk** (customer currently receiving degraded or interrupted service — highest urgency), **(2) ACTIVE connections with stable SLA** (service uninterrupted but CSP exiting), **(3) ACCEPTED but not yet ACTIVE** (install pending — CSP investment started but customer not yet served), **(4) ASSIGNED but not yet ACCEPTED** (no investment, no service — lowest urgency, re-enters routing directly). Rate-limited to P193 (max percentage of exiting CSP base per cycle) and further governed by P_DA_REALLOC_BATCH_PER_CSP and P_DA_REALLOC_BATCH_PER_ZONE to prevent zone overload. **Exception: R2 (hostile exit) bypasses P193 batch limit — all connections enter routing immediately, but migration is rate-limited per P_DA_REALLOC_BATCH_PER_CSP and P_DA_REALLOC_BATCH_PER_ZONE.** | Reallocation may take multiple cycles under normal exit. R2 reallocation entry is immediate but migration is rate-limited. REALLOCATION_PENDING connections maintain service continuity during cooperative exit transition (no continuity assumption under R2). Priority order is customer-impact-weighted, not economic-weighted. |
-| **FM-DAO-11** | **CSP active decline** | ASSIGNED CSP explicitly declines assignment | Connection immediately re-enters routing (no P41 wait — this is the advantage of explicit decline over silent timeout, saves up to 2 hours of customer wait). Declining CSP is NOT penalized in this OS (INV-DAO-15). P51 cooldown applies for that specific connection. Decline event logged with reason code (if provided). `DECLINE_PATTERN_{CSP_ID}` signal emitted to Quality OS and Enforcement OS. | Occasional decline is legitimate (overloaded, technician unavailable, temporary issue). Sustained decline pattern is a behavioral signal — but consequence determination belongs to Enforcement OS under P6 (pattern-based enforcement), not to Allocation OS. This OS routes; it does not judge. |
+| **FM-DAO-11** | **CSP active decline** | ASSIGNED CSP explicitly declines assignment | Connection immediately re-enters routing (no P41 wait — this is the advantage of explicit decline over silent timeout, saves up to 2 hours of customer wait). Declining CSP is NOT penalized in this OS (INV-DAO-15). P51 cooldown applies for that specific connection. Decline event logged with reason code (if provided). `DECLINE_PATTERN` signal emitted to Quality OS and Enforcement OS (csp_id is a payload field per ESR Section 2 normalization). | Occasional decline is legitimate (overloaded, technician unavailable, temporary issue). Sustained decline pattern is a behavioral signal — but consequence determination belongs to Enforcement OS under P6 (pattern-based enforcement), not to Allocation OS. This OS routes; it does not judge. |
 | **FM-DAO-12** | **Same-connection ping-pong** | Same connection has been assigned to the same CSP P195 times (across retries, declines, reallocations) | That CSP becomes ineligible for THIS connection only (not globally). Connection re-enters routing with reduced eligible set. If all zone CSPs have exhausted P195 limit for this connection, emit `ALLOC_STATE_ROUTING_FAILURE` with `LOOP_EXHAUSTED` flag. | Prevents infinite reassignment loop between limited CSPs in a zone. P195 is per-connection-per-CSP, not global. Does not affect CSP's eligibility for other connections. |
 
 ### Degraded Mode Principles (Cross-cutting)
@@ -1067,6 +1061,7 @@ Must define:
 | v1.6 | 2026-04-06 | Round 3 reconciliation mechanical fix. (1) Fixed Stage 3 Gate 3a exposure band names in pseudocode: INELIGIBLE_NON_COMPLIANT -> INELIGIBLE_QUALITY, INELIGIBLE_SUSPENDED -> INELIGIBLE_ENFORCEMENT, INELIGIBLE_EXITING -> INELIGIBLE_EXIT. Now matches canonical §4.2 Exposure State band definitions. | Satyam + Claude |
 | v1.7 | 2026-04-07 | **Cross-OS audit fixes (LOCKED decisions).** (S2-2) §7.1 Reads-From: ENFORCEMENT_STATE_{CSP_ID} replaced with canonical ENFORCEMENT_POSTURE_UPDATED. Enum fixed to uppercase 4 values: ACTIVE, RESTRICTED, SUSPENDED, TERMINATED. TERMINATED handling added: CSP permanently removed from routing, all allocations released, no future routing permitted. (S3-2) CL_DEACTIVATION_INITIATED canonical name added to §7.1 Reads-From from Connection Lifecycle OS v1.5. | Satyam + Claude |
 | v1.8 | 2026-04-07 | **S2/S3 remediation.** (1) §5 P55-P58 collision resolved — replaced with SPR-canonical P193-P196 throughout body text. (2) P187, P191 added to §5 parameter table (SPR-registered, previously missing from OS). (3) Signal classification: ALLOC_STOCK_CHANGE, EXPOSURE_STATE, ZONE_CONCENTRATION_ALERT classified as OS-INTERNAL; ZONE_DEMAND_PRESSURE, EMERGENCY_OVERRIDE_WATCHDOG_FIRED registered in ESR v2.25. Signal-to-Event Mapping appendix added. (4) SPR reference updated to v1.21. (5) S3: OS-local parameter key note added — §5 keys are OS-local shorthand mapped to SPR canonical IDs. | Satyam + Claude |
+| v1.9 | 2026-04-08 | §7.1/§7.2 canonicalized: dynamic suffix names normalized per ESR Section 2. D1: state labels removed from §7.1. D3: ALLOC_STOCK_CHANGE, ZONE_CONCENTRATION_ALERT removed (internal). ALLOC_CONNECTION_COUNT_UPDATED added. RC-08/RC-09 pass. | Satyam + Claude |
 
 ### Lock Status
 
@@ -1102,12 +1097,12 @@ This appendix classifies all signals emitted by D&A OS §7.2 as either **canonic
 | `REASSIGNMENT_COMPLETE` | REASSIGNMENT_COMPLETE | CLS | §3.2 |
 | `ALLOC_STATE_ROUTING_FAILURE` | ALLOC_STATE_ROUTING_FAILURE | XS, CCS | §3.2 |
 | `ALLOC_STATE_ZONE_SUPPLY` | ALLOC_STATE_ZONE_SUPPLY | XS, CCS | §3.2 |
-| `DECLINE_PATTERN_{CSP_ID}` | DECLINE_PATTERN | QS, ES | §3.2 |
+| `DECLINE_PATTERN` | DECLINE_PATTERN | QS, ES | §3.2 |
 | `LOW_CONVERSION_PATTERN_DETECTED` | LOW_CONVERSION_PATTERN_DETECTED | ES | §3.14 |
 | `SINGLE_PROVIDER_CONTINUITY_ACTIVE` | SINGLE_PROVIDER_CONTINUITY_ACTIVE | CCS | §3.14 |
 | `ZONE_SUPPLY_DEFICIT_SIGNAL` | ZONE_SUPPLY_DEFICIT_SIGNAL | CCS | §3.14 |
 | `P46_BREACH_BY_CONTINUITY` | P46_BREACH_BY_CONTINUITY | CCS | §3.14 |
-| `ZONE_DEMAND_PRESSURE_{ZONE_ID}` | ZONE_DEMAND_PRESSURE | CCS | §3.14 |
+| `ZONE_DEMAND_PRESSURE` | ZONE_DEMAND_PRESSURE | CCS | §3.14 |
 | `EMERGENCY_OVERRIDE_ACTIVATED` | EMERGENCY_OVERRIDE_ACTIVATED | projection layer | §3.14 |
 | `EMERGENCY_OVERRIDE_EXPIRED` | EMERGENCY_OVERRIDE_EXPIRED | projection layer | §3.14 |
 | `EMERGENCY_OVERRIDE_WATCHDOG_FIRED` | EMERGENCY_OVERRIDE_WATCHDOG_FIRED | projection layer | §3.14 |
@@ -1117,9 +1112,9 @@ This appendix classifies all signals emitted by D&A OS §7.2 as either **canonic
 
 | Signal | Destination | Nature | Rationale |
 |---|---|---|---|
-| `ALLOC_STOCK_CHANGE_{CSP_ID}` | DAS internal (self-consumed via @EventListener) | Internal process decoupling | Build spec declares INTERNAL. CL_CSP_CHANGED is the canonical stock truth event. ALLOC_STOCK_CHANGE never crosses service boundary. |
-| `EXPOSURE_STATE_{CSP_ID}_{ZONE_ID}` | Dashboard/projection layer | Diagnostic projection | Exposure band per CSP per zone. No OS consumes this for state transitions. Dashboard reads it for CSP-facing visibility. |
-| `ZONE_CONCENTRATION_ALERT_{ZONE_ID}` | Dashboard/projection layer | Diagnostic alert | INV-DAO-16 escalation uses zone share calculation internally. This alert is informational output only — no downstream OS action depends on it. |
+| `ALLOC_STOCK_CHANGE` | DAS internal (self-consumed via @EventListener) | Internal process decoupling | Build spec declares INTERNAL. CL_CSP_CHANGED is the canonical stock truth event. ALLOC_STOCK_CHANGE never crosses service boundary. Dynamic identifier (csp_id) is a payload field per ESR Section 2 normalization. |
+| `EXPOSURE_STATE` | Dashboard/projection layer | Diagnostic projection | Exposure band per CSP per zone. No OS consumes this for state transitions. Dashboard reads it for CSP-facing visibility. Dynamic identifiers (csp_id, zone_id) are payload fields per ESR Section 2 normalization. |
+| `ZONE_CONCENTRATION_ALERT` | Dashboard/projection layer | Diagnostic alert | INV-DAO-16 escalation uses zone share calculation internally. This alert is informational output only — no downstream OS action depends on it. Dynamic identifier (zone_id) is a payload field per ESR Section 2 normalization. |
 
 **Note on OS-local parameter keys:** The parameter keys used in §5 (e.g., `T_unassigned_max`, `M_reallocation_batch_pct`) are OS-local shorthand for readability. The canonical SPR-registered IDs are P40-P54, P59, P138-P143, P187, P191, P193-P196, P199-P200. Code and cross-OS references must use SPR canonical P-numbers.
 

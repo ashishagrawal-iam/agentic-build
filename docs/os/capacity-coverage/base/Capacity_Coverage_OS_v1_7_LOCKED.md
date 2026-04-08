@@ -1,4 +1,4 @@
-# Capacity & Coverage OS v1.6 (LOCKED)
+# Capacity & Coverage OS v1.8 (LOCKED)
 
 **Wave:** 2
 **Status:** LOCKED — April 6, 2026
@@ -538,15 +538,15 @@ Redundancy state is computed at cycle boundary. Diagnostic — does not directly
 
 | Source | Signal / Data | Binding | Frequency |
 |---|---|---|---|
-| Quality OS v1.12 | SLA_STATE per CSP | At cycle boundary | Per cycle |
-| Quality OS v1.12 | SLA_PATTERN per CSP (rolling) | At cycle boundary | Per cycle |
-| Enforcement OS v1.9 | ENFORCEMENT_STATE per CSP | At event | On enforcement action |
-| Exit OS v1.10 | EXIT_STATE per CSP, connection count | At event | On exit state change |
+| Quality OS v1.12 | EVALUATION_CYCLE_CLOSED per CSP | At cycle boundary | Per cycle | *Note: `overall_quality_state` field carries composite SLA state; `domain_results` carries per-domain states.* |
+| Quality OS v1.12 | QUAL_PATTERN_DETECTED per CSP (rolling) | At cycle boundary | Per cycle | *Note: New event. Emitted on threshold crossing. Payload: csp_id, pattern_type, cycle_count, confirmed_at, domain.* |
+| Enforcement OS v1.9 | ENFORCEMENT_POSTURE_UPDATED per CSP | At event | On enforcement action | *Note: `posture_state` field carries enforcement posture.* |
+| Exit OS v1.10 | EXIT_STAGE_CHANGED per CSP, connection count | At event | On exit state change | *Note: `new_stage` field carries current exit stage.* |
 | D&A OS v1.7 | ZONE_DEMAND_PRESSURE | At cycle boundary | Per cycle |
 | D&A OS v1.7 | Zone share per CSP, connection stock per zone | At cycle boundary | Per cycle (input for ZONE_REDUNDANCY computation) |
 | D&A OS v1.7 | P46_BREACH_BY_CONTINUITY | At event | On breach |
 | D&A OS v1.7 | ZONE_SUPPLY_DEFICIT_SIGNAL | At event | On deficit |
-| Asset Custody OS v1.8 | CUSTODY_STATE per CSP | At event | On custody change |
+| Asset Custody OS v1.8 | CUSTODY_STATE_CHANGED per CSP | At event | On custody change | *Note: `new_state` field carries custody state per device; aggregate across csp_id for per-CSP view.* |
 | CL OS v1.5 | CL_CONNECTION_ACTIVATED, CL_CONNECTION_PAUSED, CL_DEACTIVATION_INITIATED | At event | On connection state change |
 | Strategy/Onboarding layer (NS5) | ZONE_PIPELINE_STATUS (pipeline_present boolean per zone) | At event | On pipeline status change |
 | SPR v1.2 | Parameters | At cycle boundary / event | Per applicable tempo |
@@ -558,7 +558,7 @@ Redundancy state is computed at cycle boundary. Diagnostic — does not directly
 | D&A OS v1.7 | ZONE_DEFINITION | Zone state change |
 | D&A OS v1.7 | ZONE_CLASSIFICATION | Classification change |
 | D&A OS v1.7 | CSP_ZONE_ELIGIBILITY | Eligibility change |
-| D&A OS v1.7 | CAPACITY_CAP (P46) | Cap calibration |
+| D&A OS v1.7 | CAPACITY_CAP_UPDATED (P46) | Cap calibration |
 | D&A OS v1.7 | CROSS_ZONE_DIRECTIVE | Cross-zone routing required |
 | Exit OS v1.10 | COVERAGE_STATE_ALTERNATE_AVAILABLE | Exit OS S4 gate query |
 | Dashboard OS | Zone topology, redundancy state, cap history | Continuous |
@@ -706,10 +706,11 @@ ZC-C -> P59 = 2x -> slower escalation -> more time. Zone evolves -> reclassify -
 | v1.5 | 2026-04-06 | Reconciliation amendment pass: (1) A6/B-DA-1: Removed U2, P_U2_MAX_DAYS, ZONE_SUPPLY_EXHAUSTED — dead text, not defined in any OS. (2) B-CC-1: Removed ZONE_REACTIVATION_POOL — undefined concept. ZONE_INACTIVE reversal goes directly to ACTIVE. (3) B-CC-2: Merged PROPOSED into ACTIVE. Zero-CSP zones start ACTIVE. PROPOSED removed as separate state. (4) B-CC-3: Added explicit ZONE_INACTIVE -> ACTIVE transition on first CSP assignment. (5) B-CC-4: Added PENDING -> REVOKED transition for CSP evaluation failure (terminal). (6) B-CC-5: RETIRING takes precedence over ZONE_INACTIVE — explicit priority rule added. (7) B-CC-6: P_CONTINUITY_MAX_DURATION = P152 = 240 days (ownership confirmed in CC OS). Cross-OS dependency versions updated. | Satyam + Claude |
 | v1.6 | 2026-04-06 | Round 3 reconciliation mechanical fixes. (1) Added explicit PENDING -> AUTHORIZED transition in §4.2 CSP-Zone Eligibility state machine (successful evaluation path — was missing, only PENDING -> REVOKED existed). (2) Added P_ZONE_INACTIVE_PERSISTENCE to §5 parameter table (referenced in §4.1 ZONE_INACTIVE entry condition (c) but missing from parameter table). | Satyam + Claude |
 | v1.7 | 2026-04-07 | S1-CC-31 fix: §2.8 Redundancy Obligation corrected — ZONE_REDUNDANCY_PRESSURE and ZONE_REDUNDANCY_CRITICAL emitter attribution changed from "D&A OS emits" to "CCS computes and emits" (D&A provides input data). CCS is the authoritative emitter per ESR. §6.2 Reads-From: removed ZONE_REDUNDANCY_PRESSURE/CRITICAL as D&A inputs (CCS emits these, not reads). §6.3 Writes-To: added ZONE_REDUNDANCY_PRESSURE/CRITICAL as CCS outputs. §7.1: same correction. No behavioral changes. | Satyam + Claude |
+| v1.8 | 2026-04-08 | §7.1 canonicalized: state labels replaced with ESR canonical events (EVALUATION_CYCLE_CLOSED, QUAL_PATTERN_DETECTED, ENFORCEMENT_POSTURE_UPDATED, EXIT_STAGE_CHANGED, CUSTODY_STATE_CHANGED). §7.2: CAPACITY_CAP → CAPACITY_CAP_UPDATED. RC-08/RC-09 pass. | Satyam + Claude |
 
 ### Lock Status
 
-This document is LOCKED (v1.7). Any amendments require formal unlock procedure with version bump and consultant review.
+This document is LOCKED (v1.8). Any amendments require formal unlock procedure with version bump and consultant review.
 
 ---
 

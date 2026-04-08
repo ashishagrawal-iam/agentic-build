@@ -1,4 +1,4 @@
-# EXIT OS v1.10 — LOCKED
+# EXIT OS v1.11 — LOCKED
 
 **Status:** LOCKED — April 6, 2026
 **Wave:** Wave 2 (Levers + Lifecycle coordination)
@@ -275,7 +275,7 @@ S6 is terminal for the exit lifecycle. Re-entry is a fresh onboarding — not re
 |---|---|---|---|
 | Routing viability failure | P37 | N consecutive routing failures in T days | N=5, T=7 |
 | Capability viability failure | P38 | M ignored system alerts in T days | M=3, T=14 |
-| Economic viability failure | P39 | Contribution margin < 0% for T_econ days | T_econ=60 |
+> **P39 no longer referenced — B1 economic viability trigger removed.**
 
 ### 5.3 R1 Pattern Thresholds
 
@@ -305,12 +305,10 @@ Wave 2 (Levers + Lifecycle). Can operate in degraded mode with pre-defined fallb
 |---|---|---|
 | Quality OS v1.12 | SLA state | Locked |
 | Enforcement & FPV OS v1.9 | FPV verified signal (B2) | Locked |
-| Compensation OS v2.3 | Contribution margin (B1) | Locked |
 | Asset Custody OS v1.8 | Custody confirmation (S5 gate) | Locked |
 | Payment OS v3.2 | Settlement complete (S5 gate) | Locked |
 | Demand & Allocation OS | Routing failure count, zone supply | Pending |
 | Capacity & Coverage OS | Alternate partner availability | Pending |
-| Capacity & Coverage OS | ZONE_INACTIVE_DECLARED, ZONE_INACTIVE_REVERSED | Pending |
 | CI OS v1.6 | CI_EXIT_RECOMMENDED, CI_TERMINATED_BY_EXIT | Locked |
 
 ### 6.3 Downstream Dependencies
@@ -320,7 +318,7 @@ Wave 2 (Levers + Lifecycle). Can operate in degraded mode with pre-defined fallb
 | Demand & Allocation OS | Routing reduce/freeze/reroute triggers |
 | Compensation OS v2.3 | Exit settlement trigger |
 | Asset Custody OS v1.8 | Exit-triggered retrieval |
-| Payment OS v3.2 | Tranche 1/2 settlement triggers, T_offboard extension |
+| Payment OS v3.2 | EXIT_TRIGGER_SETTLEMENT (TRANCHE_1/TRANCHE_2 via discriminator), T_offboard extension |
 | Capacity & Coverage OS | Supply graph removal |
 | Data Access & Dashboard OS | Visibility restrictions |
 | Connection Lifecycle OS v1.5 | User state changes (U0/U1/U2), SYSTEM_DEACTIVATION, EXIT_INITIATED |
@@ -336,14 +334,12 @@ Wave 2 (Levers + Lifecycle). Can operate in degraded mode with pre-defined fallb
 | Quality OS v1.12 | QUAL_STATE_NON_COMPLIANT (sustained) | B1 capability trigger | Trigger |
 | Quality OS v1.12 | QUAL_STATE_AT_RISK (sustained) | B1 early warning | Input |
 | Quality OS v1.12 | QUAL_STATE_INSUFFICIENT_DATA | Excluded from B1 sustained NON_COMPLIANT window counting | Input |
-| Enforcement & FPV OS v1.9 | ENFORCE_TRIGGER_PRE_EXIT | B2 trigger (pre-exit enforcement signal) | Trigger |
-| Compensation OS v2.3 | COMP_STATE_CONTRIBUTION_MARGIN | B1 economic trigger | Input |
+| Enforcement & FPV OS v1.9 | ENFORCEMENT_POSTURE_UPDATED | B2 trigger (Exit OS derives PRE_EXIT trigger from `posture_state` + `dominant_track` fields. See Enforcement OS Signal-to-Event Mapping.) | Trigger |
 | Demand & Allocation OS | ALLOC_STATE_ROUTING_FAILURE | B1 routing trigger | Trigger |
 | Demand & Allocation OS | ALLOC_STATE_ZONE_SUPPLY | Zone routing assessment | Condition |
 | Capacity & Coverage OS | COVERAGE_STATE_ALTERNATE_AVAILABLE | Re-routing eligibility at S4 | Condition |
 | Asset Custody OS v1.8 | Custody confirmation signal | S5 gate | Gate |
 | Payment OS v3.2 | Settlement complete signal | S5 gate | Gate |
-| Capacity & Coverage OS | ZONE_INACTIVE_DECLARED, ZONE_INACTIVE_REVERSED | U2/zone state | Input |
 | CI OS v1.6 | CI_EXIT_RECOMMENDED | CI recommends exit initiation | Input |
 | CI OS v1.6 | CI_TERMINATED_BY_EXIT | CI acknowledges exit-driven termination | Input |
 
@@ -351,18 +347,16 @@ Wave 2 (Levers + Lifecycle). Can operate in degraded mode with pre-defined fallb
 
 ### 7.2 Writes-To
 
-| Target OS | Trigger ID | Triggered By | Effect |
+| Target OS | ESR Event | Triggered By | Effect |
 |---|---|---|---|
-| D&A OS | EXIT_TRIGGER_ROUTING_REDUCE | S3 entry | Routing tapered/frozen per risk |
-| D&A OS | EXIT_TRIGGER_ROUTING_FREEZE | R2 or B2 | Immediate freeze |
-| D&A OS | EXIT_TRIGGER_REROUTE | S4 entry | Re-routing executed |
+| D&A OS | EXIT_STAGE_CHANGED | S3 entry | DAS derives routing taper/freeze action from `exit_stage` field (S3 entry → taper; R2 or B2 → freeze) |
+| D&A OS | EXIT_STAGE_CHANGED | S4 entry | DAS derives re-routing execution from `exit_stage` field |
 | Compensation OS | EXIT_TRIGGER_SETTLEMENT | S5 entry | Final exit settlement triggered. Sole signal to Compensation for exit settlement (upside concept removed per B-CO-1/B-CO-2). |
-| Asset Custody OS | EXIT_TRIGGER_ASSET_RECONCILE | S5 entry | Retrieval for all CSP devices |
-| Payment OS | EXIT_TRIGGER_TRANCHE_1 | S5 entry | Tranche 1 settlement |
-| Payment OS | EXIT_TRIGGER_TRANCHE_2 | Custody confirmation received (or write-off) | Tranche 2 deposit reconciliation |
-| Payment OS | EXIT_TRIGGER_OFFBOARD_EXTEND | T_offboard expiry without gate | Extend by P35, up to P36 |
-| Capacity & Coverage OS | EXIT_TRIGGER_SUPPLY_REMOVE | S6 entry | Partner removed from supply graph |
-| Data Access & Dashboard OS | EXIT_TRIGGER_VISIBILITY_RESTRICT | S3 entry (R1: aggregate) or R2 (none) | Visibility adjusted |
+| Asset Custody OS | EXIT_STAGE_CHANGED | S5 entry | ACS derives retrieval trigger from `exit_stage` field; initiates retrieval for all CSP devices |
+| Payment OS | EXIT_TRIGGER_SETTLEMENT | S5 entry / Custody confirmation received (or write-off) | Settlement to Payment OS. `settlement_type` discriminator (`TRANCHE_1` / `TRANCHE_2`) identifies tranche. Replaces prior EXIT_TRIGGER_TRANCHE_1 and EXIT_TRIGGER_TRANCHE_2. |
+| Payment OS | EXIT_STAGE_CHANGED | T_offboard expiry without gate | PS derives offboard extension from `exit_stage` field; extends by P35, up to P36 |
+| Capacity & Coverage OS | EXIT_STAGE_CHANGED | S6 entry | CCS derives supply removal from `exit_stage` field; removes partner from supply graph |
+| Data Access & Dashboard OS | EXIT_STAGE_CHANGED | S3 entry (R1: aggregate) or R2 (none) | RMS derives visibility restriction from `exit_stage` field; adjusts visibility accordingly |
 | CL OS v1.5 | EXIT_TRIGGER_USER_STATE_CHANGE | S3 or S4 | U0/U1/U2 updates |
 | CL OS v1.5 | SYSTEM_DEACTIVATION | S4 reroute failure or B2 immediate | Per-connection deactivation |
 | D&A, Capacity, Visibility | EXIT_ABORTED | B1 abort before S4 | Restore routing, capacity, visibility status. No upside restore (upside concept removed per B-CO-1/B-CO-2). |
@@ -559,6 +553,7 @@ LOOP-SYS-01 (quality self-correction), LOOP-SYS-02 (enforcement recovery), LOOP-
 | v1.8 | 2026-04-06 | Reconciliation amendment: (1) B-EX-1: EXIT_ABORTED from S3 is exit-only restore — upside concept removed entirely (B-CO-1/B-CO-2), EXIT_TRIGGER_UPSIDE_PAUSE removed, upside pause references stripped, EXIT_TRIGGER_SETTLEMENT is sole signal to Compensation for exit settlement. (2) B-EX-2: Concurrent B1 + Voluntary exit triggers resolved by first-write-wins with temporal ordering — exit_type set immutably by first recorded timestamp, second trigger rejected. New §4.8. (3) A4: Cross-OS signal registration — EXIT_TRIGGER_ASSET_RECONCILE confirmed to ACS, EXIT_TRIGGER_SUPPLY_REMOVE confirmed to CC OS, EXIT_TRIGGER_VISIBILITY_RESTRICT confirmed to Visibility OS, EXIT_TRIGGER_SETTLEMENT clarified as sole Compensation signal, ENFORCE_STATE_FPV_VERIFIED removed (phantom) and replaced with ENFORCE_TRIGGER_PRE_EXIT, EXIT_INITIATED added as emission to CI OS, CI_EXIT_RECOMMENDED and CI_TERMINATED_BY_EXIT registered as consumed from CI OS. CI OS added to upstream inputs. | Satyam + Claude |
 | v1.9 | 2026-04-06 | **Round 3 amendment pass (4 changes): (1) EX-J1: Deterministic tie-break added to §4.8 — when B1 and Voluntary triggers have identical timestamps, lower trigger_id (lexicographic UUID ordering) wins. (2) EX-F1 (mechanical): EXIT_INITIATED payload specification added to §7.2.1 — csp_id, exit_type, initiated_at, correlation_id. (3) EX-F2 (mechanical): EXIT_ABORTED payload specification added — csp_id, abort_stage (S1/S2/S3), aborted_at, abort_reason. (4) EX-F3 (mechanical): Payload specifications added for EXIT_TRIGGER_USER_STATE_CHANGE, CSP_REENTRY_EVALUATED/APPROVED/DENIED, REALLOCATION_TIMEOUT_REACHED — minimal payload fields per event.** | Satyam + Claude |
 | v1.10 | 2026-04-07 | **Cross-OS audit fixes (LOCKED decisions).** (S1-A) QUAL_STATE_INSUFFICIENT_DATA added to §7.1 Reads-From — excluded from sustained NON_COMPLIANT window counting for B1 trigger, INSUFFICIENT_DATA windows skipped. (S1-B/S3-1) §7.2 Writes-To EXIT_INITIATED target corrected from "Connection Lifecycle OS v1.4" to "CI OS v1.5". | Satyam + Claude |
+| v1.11 | 2026-04-08 | §7.1/§7.2 canonicalized: ENFORCE_TRIGGER_PRE_EXIT → ENFORCEMENT_POSTURE_UPDATED, EXIT_TRIGGER_TRANCHE_1/2 → EXIT_TRIGGER_SETTLEMENT, EXIT_TRIGGER_* → EXIT_STAGE_CHANGED. B1 economic viability trigger (COMP_STATE_CONTRIBUTION_MARGIN) removed. D4: ZONE_INACTIVE_* removed. RC-08/RC-09 pass. | Satyam + Claude |
 
 ### Cross-OS Version Dependencies
 

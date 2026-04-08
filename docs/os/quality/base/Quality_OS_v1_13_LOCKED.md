@@ -1,6 +1,6 @@
 WIOM
 Quality OS
-v1.13
+v1.14
 Cluster 2: Integrity & Enforcement  |  OSTF Compliant
 Status: LOCKED  |  Mode: Calibration  |  Effective: April 7, 2026
 Parallel lock with: Enforcement & FPV OS
@@ -419,13 +419,12 @@ Consequence Boundary: Quality OS declares state changes and makes truth visible.
 | Support & Resolution Service (SRS) | COMPLAINT_RESOLUTION_SIGNAL | Service Resolution domain: CSP-attributed complaint resolution quality measurement. Primary input per SR-M-01 through SR-M-07. | Input |
 | Support & Resolution Service (SRS) | SRS_HEALTHY_WINDOW_CONFIRMED | SR pipeline health confirmed for eval window. QS uses as prerequisite for Service Resolution domain scoring. | Condition |
 | Support & Resolution Service (SRS) | COMPLAINT_RECLASSIFIED_TO_PLATFORM | Forward-effective SLA correction: if same eval window, remove complaint from CSP Service Resolution domain count. If eval window already closed, credit in next window. No retroactive score mutation. | Input |
-| (Installation Workflow / CL OS) | INSTALL_EVENT_COMPLETE, INSTALL_EVENT_REWORK | Installation Integrity domain: first-time-right rate, on-time installation, and rework detection. | Input |
+| Connection Lifecycle Service (CLS) | CL_INSTALLATION_QUALITY_SIGNAL | Installation Integrity domain: first-time-right rate (install_completed_on_time), on-time installation, and rework detection (rework_required, retry_count). Emitted exactly once per connection lifetime on successful T2 activation. | Input |
 | (Customer App) | CUSTOMER_RATING_SUBMITTED | Complaint Experience domain: customer rating signal. | Input |
 | Demand & Allocation OS | DECLINE_PATTERN | SR and IQ domain: decline pattern signals as quality measurement input | Input |
-| Demand & Allocation OS | ALLOC_STATE_CONNECTION_COUNT | Evaluation precondition: minimum connection count [P12] must be met before domain evaluation activates. | Condition |
+| Demand & Allocation OS (DAS) | ALLOC_CONNECTION_COUNT_UPDATED | Evaluation precondition: minimum connection count [P12] must be met before domain evaluation activates. | Condition | *Note: Payload: csp_id, active_connection_count, observed_at. Cadence aligned to Quality measurement cycle.* |
 | Customer Lifecycle OS | CL_CONNECTION_DEACTIVATED | Mid-window deactivation: triggers proportional participation count adjustment. | Input |
 
-Note: Some input sources (System Telemetry, Installation Workflow, Customer App) are not yet fully formalized as OSes. Quality OS reads their signals directly from system infrastructure. When these are formalized, interface contracts will be updated.
 
 ### 9.2 Writes-To
 
@@ -452,6 +451,7 @@ Additional outbound events:
 | QUAL_STATE_INSUFFICIENT_DATA | Fact | QS | CSP composite quality state transitioned to INSUFFICIENT_DATA (all domains = INSUFFICIENT_DATA). Downstream OSes must exclude from posture computation, bonus eligibility, and pattern counting. |
 | TELEMETRY_RELIABILITY_BREACH | Fact | QS | Telemetry coverage below threshold. Window = INSUFFICIENT_DATA. Consumed by Enforcement (excluded), Compensation (excluded), Visibility ("measurement incomplete"). |
 | COMPLAINT_VOLUME_ANOMALY_FLAG | Fact | QS | Zero complaints where historically non-zero. **Visibility only — must NOT feed Enforcement or Compensation.** |
+| QUAL_PATTERN_DETECTED | Fact | QS | Emitted on threshold crossing. Payload: csp_id, pattern_type, cycle_count, confirmed_at, domain. Consumers: DAS, CCS. |
 | EVALUATION_CYCLE_CLOSED | Fact | QS | Emitted at evaluation cycle close. Contains full cycle results: per-domain states, composite state, all metric values, and cycle metadata. Sole economically authoritative signal — downstream OSes (Compensation, Enforcement) that require cycle-boundary truth consume this event. Added in v1.11 per B-QU-4. |
 
 **EVALUATION_CYCLE_CLOSED Payload Contract (B-QU-4):**
@@ -631,7 +631,8 @@ Mode:   Calibration (transitions to Autonomous after minimum 6 evaluation cycles
 | v1.11 | 2026-04-06 | LOCKED | Reconciliation amendment pass — 5 decisions applied: (A3) Removed all 12 phantom named triggers from §8 (QUAL_TRIGGER_BONUS_REVIEW, QUAL_TRIGGER_BONUS_PAUSE, QUAL_TRIGGER_BONUS_RESUME, QUAL_TRIGGER_PATTERN_WATCH, QUAL_TRIGGER_ENFORCE_EVAL, QUAL_TRIGGER_PATTERN_HOLD, QUAL_TRIGGER_PATTERN_CLEAR, QUAL_TRIGGER_ROUTING_SIGNAL, QUAL_TRIGGER_ROUTING_HOLD, QUAL_TRIGGER_ROUTING_RESTORE, QUAL_TRIGGER_B1_SIGNAL, QUAL_TRIGGER_ENABLEMENT_MANDATORY). All downstream OSes consume via QUAL_STATE_* subscriptions, not named triggers. §8 and §9.2 rewritten to state subscription model. (B-QU-1) CE domain deferred to v2 — P17-CE removed from combining rules in §7.1, §7.2, P17 Counter Rule, INV-QUAL-09. CE structurally inert (no transition thresholds). (B-QU-2) P17 counters pause during INSUFFICIENT_DATA windows — same treatment as ZERO_BASE. Added to §5.2 and P17 Counter Rule. (B-QU-3) Composite derivation rule made explicit in §3.3: composite = max severity across evaluated domains. Canonical severity ordering: NON_COMPLIANT > AT_RISK > COMPLIANT > INSUFFICIENT_DATA. INSUFFICIENT_DATA excluded from composite; all-INSUFFICIENT_DATA = INSUFFICIENT_DATA. QUAL_STATE_INSUFFICIENT_DATA added as composite state. §5.6 severity reference updated. (B-QU-4) EVALUATION_CYCLE_CLOSED added as canonical event with payload contract and emission rules. Sole economically authoritative signal at cycle close. | Satyam + Claude |
 | v1.12 | 2026-04-06 | LOCKED | Round 3 amendment — 4 locked decisions + 8 mechanical fixes: (S1-1) Removed P13/P14 as entry conditions from §3.3 and §7.2 composite state tables — max-severity rule is canonical, P13/P14 were redundant. (QU-J1) Added explicit composite transitions from INSUFFICIENT_DATA → COMPLIANT/AT_RISK/NON_COMPLIANT in §7.2. All follow max-severity rule. (QU-J2) CE domain_state = NOT_EVALUATED in EVALUATION_CYCLE_CLOSED payload during v1. Added to payload contract and §3.1 domain table. Consumers must ignore NOT_EVALUATED domains in composite derivation. (QU-J3) Recovery counter pauses during INSUFFICIENT_DATA windows — same treatment as P17 counters per B-QU-2. Added to RECOVERY → COMPLIANT transition condition. Mechanical fixes: (M1) Added QUAL_DOMAIN_STATE_INSUFFICIENT_DATA to §3.2 domain-level state table. (M2) Added QUAL_STATE_INSUFFICIENT_DATA event to §9.2 outbound events. (M3) Added NOT_EVALUABLE_ZERO_BASE → INSUFFICIENT_DATA composite mapping in §3.3 with merge rule. (M4) Added emission rules for RECOVERY → COMPLIANT, all INSUFFICIENT_DATA transitions in §9.2 state transition semantics. (M5) Fixed §9.3 circularity assessment — replaced stale "routing signal" and "bonus triggers" with "SLA states" per A3. (M6) Added P17 escalation vs composite derivation ordering note in §7.1. (M7) Added INSUFFICIENT_DATA vs NOT_EVALUABLE_ZERO_BASE merge rule in §5.4. (M8) Added CE domain deferred note in §3.1 domain table. | Satyam + Claude |
 | v1.13 | 2026-04-07 | LOCKED | S1-QU-01 fix: Added Parameter Cross-Reference table mapping OS-local P-numbers (P01-P18) to SPR global IDs. Resolves P-number collision where OS-local P06-P16 overlap with SPR global IDs for Enforcement, Compensation, and other OSes. No behavioral changes. | Satyam + Claude |
+| v1.14 | 2026-04-08 | LOCKED | §9.1 amended: INSTALL_EVENT_COMPLETE/REWORK replaced with CL_INSTALLATION_QUALITY_SIGNAL from CLS. ALLOC_STATE_CONNECTION_COUNT replaced with ALLOC_CONNECTION_COUNT_UPDATED from DAS. QUAL_PATTERN_DETECTED added to §9.2. Infrastructure note removed. RC-08/RC-09 pass. | Satyam + Claude |
 
 ---
 
-*Quality OS v1.13 — LOCKED — April 7, 2026 — Wiom Internal*
+*Quality OS v1.14 — LOCKED — April 8, 2026 — Wiom Internal*

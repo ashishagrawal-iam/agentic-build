@@ -262,3 +262,56 @@ Events tested for RC-06 across all 13 OSes:
 
 *310 test executions across 13 OSes × 7 checks. 277 PASS. 33 findings (5 blocking → fixed, 28 non-blocking).*
 *Full ESR-OS conformance: PASS as of ESR v2.23.*
+
+---
+
+## RC-08: Consumer Event Name Canonicalization (Added April 8, 2026)
+
+**Rule:** For every event name in every OS §8.1 Reads-From and §8.2 Writes-To: the name must exist as a registered event in ESR. OS-level signal names (behavioral contracts) must not appear as event names in §8.1 or §8.2. They may only appear in OS body text (state machines, transition tables, consequence descriptions) or in derivation notes attached to the ESR canonical event entry. Nowhere else.
+
+**Where OS-level signals map to a different ESR event:** The interface table row uses the ESR event name. A derivation note — inline in the same §8.1 or §8.2 row, not in a separate appendix — explains which payload fields encode the OS-level signal semantics.
+
+**Severity:** This is a stricter enforcement of RC-04. RC-04 previously accepted OS signal names as CONDITIONAL PASS (S3) or WARN when a cross-reference note existed. Under RC-08, OS signal names in §8.1/§8.2 are **FAIL (S2)** regardless of whether a mapping note exists elsewhere. The mapping note must be moved inline into the §8.1/§8.2 row, and the event name must be the ESR canonical name.
+
+**Relationship to RC-04:** RC-04 checks name alignment bidirectionally but was lenient on OS signal names. RC-08 makes the §8 interface table rule absolute: only ESR canonical names in interface tables.
+
+### Test Cases
+
+| ID | Test Case | Input | Expected | How Verified |
+|---|---|---|---|---|
+| RC08-01 | OS §8.1 Reads-From event name matches ESR exactly | OS §8.1 says ENFORCEMENT_POSTURE_UPDATED; ESR has ENFORCEMENT_POSTURE_UPDATED | PASS | Exact string match against ESR event registry |
+| RC08-02 | OS §8.1 uses OS-level signal name | OS §8.1 says ENFORCE_TRIGGER_RESTRICTION; ESR has no such event | FAIL (S2) — OS signal name in interface table | Grep ESR for exact event name. Zero matches = finding. |
+| RC08-03 | OS §8.1 uses generic description instead of ESR event name | OS §8.1 says "idle status signal"; ESR has CUSTODY_CARRY_FEE_ACCRUED | FAIL (S2) — unnamed event in interface table | Identify the ESR canonical event for the described signal |
+| RC08-04 | OS §8.2 Writes-To uses OS-level signal name | OS §8.2 says ENFORCE_TRIGGER_RESTRICTION; ESR routes this via ENFORCEMENT_POSTURE_UPDATED | FAIL (S2) — emitter OS must list ESR canonical name in §8.2 | Same as RC08-02, applied to Writes-To |
+| RC08-05 | OS §8.1/§8.2 uses ESR name with inline derivation note | OS §8.1 says ENFORCEMENT_POSTURE_UPDATED with note: "CS derives trigger semantics from posture_state, dominant_track fields" | PASS — ESR name used, derivation note is inline | Verify event name matches ESR AND note is in the same row |
+| RC08-06 | OS §8.1/§8.2 uses ESR name but derivation note is in separate appendix | OS §8.1 says ENFORCEMENT_POSTURE_UPDATED, mapping note in §12 appendix | FAIL (S3) — derivation note must be inline in §8.1/§8.2 row | Check note placement |
+
+---
+
+## RC-09: Consumer List Completeness — Reverse (Added April 8, 2026)
+
+**Rule:** For every OS that declares consuming an event in §8.1 Reads-From: the service name as registered in ESR must appear in the ESR consumer list for that event. Consumer must match ESR service name exactly. If the OS uses a different name for the same service, the §8.1 row must include an explicit inline mapping note — not in a separate appendix.
+
+**Relationship to RC-02:** RC-02 checks "does the OS consume events that exist in ESR, and is this service listed as consumer?" RC-09 enforces the reverse with stricter naming: the ESR service name must be used, and any name divergence requires an inline mapping note.
+
+### Test Cases
+
+| ID | Test Case | Input | Expected | How Verified |
+|---|---|---|---|---|
+| RC09-01 | OS §8.1 consumes event, ESR lists this service as consumer | Compensation OS §8.1 consumes ENFORCEMENT_POSTURE_UPDATED; ESR consumer list includes CS | PASS | Match OS service → ESR consumer list using ESR service name |
+| RC09-02 | OS §8.1 consumes event, ESR does NOT list this service | OS §8.1 consumes RECHARGE_CONFIRMED; ESR consumer list = CLS only (CS absent) | FAIL (S2) — ESR consumer list gap | Grep ESR consumer list for the service name as registered in ESR |
+| RC09-03 | OS uses different service name than ESR registers | OS says "Compensation OS"; ESR says "CS" | FAIL (S3) if no inline mapping note; PASS if §8.1 row includes "Service: CS (Compensation Service)" mapping | Check for inline name mapping |
+| RC09-04 | OS §8.1 consumes event that doesn't exist in ESR | OS §8.1 says ENFORCE_TRIGGER_RESTRICTION; ESR has no such event | FAIL (S2) — covered by RC-08, but RC-09 also catches because consumer list cannot be checked for nonexistent event | RC-08 catches first; RC-09 is secondary confirmation |
+
+---
+
+## Protocol Update Summary
+
+| Version | Date | Changes |
+|---|---|---|
+| v1.0 | April 7, 2026 | RC-01 through RC-07. 310 test executions across 13 OSes. |
+| **v2.0** | **April 8, 2026** | **RC-08 (Consumer Event Name Canonicalization) and RC-09 (Consumer List Completeness — Reverse) added as permanent protocol checks. RC-04 severity for OS signal names in §8 tables upgraded from CONDITIONAL PASS/WARN to FAIL (S2). All future OS version bumps trigger full RC-01 through RC-09 suite. No exemptions for any OS.** |
+
+---
+
+*Updated: Registry Update & Conformance Protocol v2.0 — RC-01 through RC-09. April 8, 2026.*

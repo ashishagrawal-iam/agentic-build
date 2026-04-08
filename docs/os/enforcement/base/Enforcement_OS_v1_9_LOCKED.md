@@ -1,6 +1,6 @@
 # WIOM
 # ENFORCEMENT & FPV OPERATING SYSTEM
-## v1.9 — LOCKED
+## v1.10 — LOCKED
 
 Cluster 2: Integrity & Enforcement | OSTF Compliant (13 Sections)
 Status: LOCKED | Effective: March 19, 2026
@@ -245,13 +245,13 @@ This is not optional. Downstream OSes must implement this precedence logic as an
 
 ### 8.2 Writes-To (Outputs)
 
-| Target OS | What Is Written | Delay |
+| Target OS | ESR Event | Delay |
 |---|---|---|
-| Compensation OS | ENFORCE_TRIGGER_RESTRICTION, RESTRICTION_LIFTED, FPV, FPV_CLEARED, SUSPENSION, REINSTATEMENT, TERMINATION | Performance: per P15. Integrity: immediate. |
-| Allocation OS | ENFORCE_TRIGGER_RESTRICTION, RESTRICTION_LIFTED, SUSPENSION, REINSTATEMENT | Same |
-| Exit OS | ENFORCE_TRIGGER_PRE_EXIT, PRE_EXIT_RESOLVED_VIABLE, TERMINATION | Performance: delayed. Integrity: immediate. |
-| Asset Recovery OS | ENFORCE_TRIGGER_TERMINATION | Immediate |
-| Data Access OS | Enforcement posture state | On state change |
+| Compensation OS | ENFORCEMENT_POSTURE_UPDATED | Performance: per P15. Integrity: immediate. Downstream derives trigger semantics from `posture_state`, `dominant_track`, `prior_posture_state`, and `reason_code` fields. |
+| Allocation OS | ENFORCEMENT_POSTURE_UPDATED | Same. Downstream derives routing action from `posture_state` and `dominant_track` fields. |
+| Exit OS | ENFORCEMENT_POSTURE_UPDATED | Performance: delayed. Integrity: immediate. Downstream derives B1/B2 trigger from `posture_state` (PRE_EXIT → B1; TERMINATED → B2) and `reason_code` fields. |
+| Asset Recovery OS | ENFORCEMENT_POSTURE_UPDATED | Immediate. Downstream derives recovery trigger from `posture_state` = TERMINATED and `reason_code` fields. |
+| Data Access OS | ENFORCEMENT_POSTURE_UPDATED | On state change. |
 | CI OS | CAPABILITY_RESET_TRIGGERED | On trigger rule met |
 | CI OS | RESET_CLEARED | On CI recovery confirmed |
 | RMS | ENFORCEMENT_POSTURE_UPDATED | On posture change |
@@ -375,6 +375,7 @@ Enforcement OS explicitly does NOT: compute SLA, determine routing math, calcula
 | v1.7 | April 6, 2026 | LOCKED | **Amendment pass (Round 2 reconciliation).** (B-EN-1) FPV Classification Rules inlined into §3.2 — EVS v1.0 never existed as separate doc. Classification table + criteria defined canonically. (B-EN-2) Concurrent FPV rule: one investigation per CSP, higher severity wins, single-track. INV-ENF-19 added. (B-EN-3) Internal→External posture mapping table added to §8.2 (8 internal states → 4 external: ACTIVE/RESTRICTED/SUSPENDED/TERMINATED). (B-SR-6) "Support OS" removed from reads-from — Quality OS mediates per INV-SR-18. |
 | v1.8 | April 6, 2026 | LOCKED | **Amendment pass (judgment + finding resolution).** (EN-J1) Investigation replacement rule: higher-severity FPV supersedes active investigation, SUPERSEDED logged. (EN-J2) FPV during SUSPENDED: sub-CRITICAL absorbed, CRITICAL triggers immediate TERMINATED. (EN-F1) FPV_FLAGGED entry condition: "meets EVS criteria" → "meets FPV Classification Rules (§3.2)." (EN-F2) §11.2: "EVS threshold values" → "FPV Classification Rules threshold values." (EN-F3) Document Certification: "FPV via EVS" → "FPV via Classification Rules (§3.2)." (EN-F6) §8.2 posture mapping table completed: PATTERN_WATCH+FPV_FLAGGED, RESTRICTED+FPV_FLAGGED, PRE_EXIT+FPV_FLAGGED rows added (all → RESTRICTED). (EN-F7) RESET_CLEARED added to §8.2 writes-to table (CI OS target). |
 | v1.9 | April 6, 2026 | LOCKED | **Cross-OS audit fixes (LOCKED decisions).** (S1-A) QUAL_STATE_INSUFFICIENT_DATA added to §8.1 Reads-From — excluded from E02/E03 consecutive counters, window skipped. (S2-1) EVALUATION_CYCLE_CLOSED added to §8.1 Reads-From from Quality OS v1.12. (S2-3) CS (Compensation Service) and DAS (Demand & Allocation Service) added as consumers of ENFORCEMENT_POSTURE_UPDATED in §8.2 Writes-To. (S2-4) E05 changed from configurable boolean to mandatory true — FPV investigations must always terminate, auto-escalation to SUSPENDED on E04 expiry is unconditional. |
+| v1.10 | April 8, 2026 | LOCKED | §8.2 Writes-To canonicalized: ENFORCE_TRIGGER_* signal names replaced with ENFORCEMENT_POSTURE_UPDATED per RC-08. Signal-to-Event Mapping note retained in §7. RC-08/RC-09 pass. |
 
 ---
 

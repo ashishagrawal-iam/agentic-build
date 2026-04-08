@@ -1,4 +1,4 @@
-# Support & Resolution OS v1.4
+# Support & Resolution OS v1.5
 
 **Wave:** 3
 **Status:** LOCKED
@@ -330,12 +330,12 @@ All parameters must be registered in SPR before backend service build begins. No
 
 | Event | Source | Purpose |
 |---|---|---|
-| `COMPLAINT_SUBMITTED` | Customer App | Customer-reported complaint intake |
-| `COMPLAINT_LOGGED_BY_OPS` | Admin interface | Call center / social / field escalation intake |
-| `TELEMETRY_ANOMALY_DETECTED` | System telemetry pipeline | System-detected anomaly intake |
-| `RESTORATION_CONFIRMED` | CSP App | Executor confirmation that service is restored |
+| ~~`COMPLAINT_SUBMITTED`~~ | ~~Customer App~~ | ~~Customer-reported complaint intake~~ | *Removed (D2): external input, not an ESR event.* |
+| ~~`COMPLAINT_LOGGED_BY_OPS`~~ | ~~Admin interface~~ | ~~Call center / social / field escalation intake~~ | *Removed (D2): external input, not an ESR event.* |
+| ~~`TELEMETRY_ANOMALY_DETECTED`~~ | ~~System telemetry pipeline~~ | ~~System-detected anomaly intake~~ | *Removed (D2): external input, not an ESR event.* |
+| ~~`RESTORATION_CONFIRMED`~~ | ~~CSP App~~ | ~~Executor confirmation that service is restored~~ | *Removed (D2): external input, not an ESR event.* |
 | `CL_CONNECTION_DEACTIVATED` | CL OS | Triggers UNRESOLVABLE for open complaints on that connection |
-| `ALLOCATION_UPDATED` | D&A OS | CSP reassignment — used to update task routing if CSP changes |
+| `REALLOCATION_INITIATED` | D&A OS | CSP reassignment — used to update task routing if CSP changes | *Renamed from ALLOCATION_UPDATED (D5): ESR canonical name.* |
 | `CAEO_ACCESS_STATE_CHANGED` | CAES | Resolved customer access state for the connection. Consumed as mandatory classification context — not sole classifier. |
 
 ### 7.2 Outbound Events (what this OS emits)
@@ -356,7 +356,7 @@ All outbound events are canonical Facts emitted to the event bus per ESR. New ev
 | `PLATFORM_TAKEOVER_INITIATED` | RMS, Ops | No alternate CSP available. Platform executor takes ownership. | complaint_id, original_csp_id |
 | `SRS_HEALTHY_WINDOW_CONFIRMED` | Quality OS (SR domain pipeline health gate). **AMD-SR-02:** Health confirmation event emitted by SRS at the close of each evaluation window. entity_scope = system; partition_key = event_id. | SRS pipeline health evaluation window closes. | window_start (ISO-8601 UTC), window_end (ISO-8601 UTC), healthy (Boolean), confirmation_method (String) |
 | `RESTORATION_TASK_CREATED` | **(v2 — not in scope for v1 build)** CL OS. Deferred — CL OS has not defined v1 inbound contract. Will replace the CL OS consumer path for COMPLAINT_TASK_CREATED in v2. | — | — |
-| `COMPLAINT_TASK_ASSIGNED` | **(v2 — not in scope for v1 build)** D&A OS. Deferred — D&A OS has not defined v1 inbound contract. Will replace the D&A OS consumer path for COMPLAINT_TASK_CREATED in v2. | — | — |
+| ~~`COMPLAINT_TASK_ASSIGNED`~~ | **(v2 — not in scope for v1 build)** D&A OS. Deferred — D&A OS has not defined v1 inbound contract. Will replace the D&A OS consumer path for COMPLAINT_TASK_CREATED in v2. **Deferred to v2. Not registered in ESR.** | — | — |
 
 **Partition key rule:** All complaint events use partition_key = connection_id. This ensures lifecycle ordering — all events for a given complaint are ordered within the same partition. Consistent with Architecture Reference v1.1.4 EC-06 and the Trigger Ownership Rule.
 
@@ -818,6 +818,7 @@ This OS manages complaint records. Rollback means:
 | v1.2 | March 23, 2026 | LOCKED | **(AMD-SR-01)** §7.2 FIRST_RESPONSE_MISSED: consumer corrected from "Quality OS, Enforcement" to "Quality OS only (advisory pattern signal)". Enforcement OS is NOT a direct consumer per INV-SR-18 — the only valid path from SRS to ES is COMPLAINT_RESOLUTION_SIGNAL → QS pattern detection → ES. §8.4 escalation reassignment note updated to remove direct Enforcement language. **(AMD-SR-02)** §7.2: SRS_HEALTHY_WINDOW_CONFIRMED added as v1 event — emitted at the close of each health evaluation window, consumer = Quality OS SR domain pipeline health gate, entity_scope = system, partition_key = event_id. RESTORATION_TASK_CREATED and COMPLAINT_TASK_ASSIGNED documented as v2-deferred events (CL OS and D&A OS inbound contracts not yet defined). **(AMD-SR-03)** §7.2 COMPLAINT_TASK_CREATED: consumers corrected from "CL OS, D&A OS, RMS" to "projection layer (non-required)". CL OS and D&A OS are not v1 consumers — their paths are replaced by v2-deferred events RESTORATION_TASK_CREATED and COMPLAINT_TASK_ASSIGNED respectively. |
 | v1.3 | April 6, 2026 | LOCKED | Reconciliation amendment pass — 6 decisions applied. **(B-SR-1)** RECLASSIFIED_TO_PLATFORM outbound transition defined explicitly: transitions to ASSIGNED with executor_type = PLATFORM. Transition rule added to §4.2 and §4.3. **(B-SR-2)** CLASSIFIED → UNRESOLVABLE transition added on CL_CONNECTION_DEACTIVATED (CONNECTION_INACTIVE). Added to §4.2 transition map and §4.3 transition rules. **(B-SR-3)** Auto-handoff resulting state clarified: complaint returns to ASSIGNED under new executor (new CSP or platform). Updated in §4.2, §4.3, and §7.6 escalation rules. **(B-SR-4)** Deterministic values set for 4 parameters (48h default pattern): P_SR_RECLASS_WINDOW = 48 hours (was 24-48h), P_SR_REOPEN_WINDOW = 48 hours (was 24h max 48h), P_SR_RESPONSE_WINDOW = 48 hours (was 20-30 min), P_SR_ESCALATION_WINDOW = 48 hours (was 20-30 min). Ranges replaced with single values in §5. **(B-SR-5)** CAEO classification context made deterministic per Cluster 9: replaced "may" language with IF-THEN rules for BLOCKED/BLOCKED_BY_SUPPLY/ENABLED in §7.4. **(B-SR-6)** §2.5 and §6.2 updated to clarify Enforcement OS does not read from SR OS directly — Quality OS mediates the relationship. Enforcement OS amendment tracked separately. |
 | v1.4 | April 6, 2026 | LOCKED | **Round 3 amendment pass (2 changes): (1) S1-3: P_SR_RESPONSE_WINDOW corrected from 48h to 1 hour. Restores Tier 0 -> Tier 1 ordering — Tier 0 first-response check at 1h fires before Tier 1 resolution SLA (P91 at 4h). 48h was a B-SR-4 default pattern error that made Tier 0 fire after Tier 1. (2) SR-F1 (mechanical): SUPPLY_BLOCKED added to Secondary Subtype Registry table under SYSTEM_ANOMALY in §7.4. Already referenced by CAEO classification context (BLOCKED_BY_SUPPLY -> subtype SUPPLY_BLOCKED) but was missing from the governed registry table.** |
+| v1.5 | April 8, 2026 | LOCKED | §7.1: D2 external inputs removed (COMPLAINT_SUBMITTED, COMPLAINT_LOGGED_BY_OPS, TELEMETRY_ANOMALY_DETECTED, RESTORATION_CONFIRMED). ALLOCATION_UPDATED → REALLOCATION_INITIATED (D5). §7.2: COMPLAINT_TASK_ASSIGNED deferred to v2. RC-08/RC-09 pass. |
 
 ---
 

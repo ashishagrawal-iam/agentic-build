@@ -1,6 +1,6 @@
 # WIOM CSP SYSTEM
 # ASSET CUSTODY LIFECYCLE OS
-## Version 1.8 — LOCKED
+## Version 1.9 — LOCKED
 
 ---
 
@@ -291,7 +291,7 @@ Fulfills Payment OS v3.2 upstream obligation: CUSTODY_CONFIRMED is the binding i
 |---|---|---|
 | Payment OS v3.2 | CUSTODY_STATE_CHANGED (per-device custody state transition) | On every custody state transition (§4.3, §4.4) |
 | Payment OS v3.2 | CUSTODY_CARRY_FEE_ACCRUED (aggregated per CSP per cycle) | Daily (P_ACO_EMISSION_CADENCE) |
-| Payment OS v3.2 | DEPOSIT_ELIGIBILITY_UPDATED (classification + condition_detail) | On state entry |
+| Payment OS v3.2 | CUSTODY_CONDITION_CLASSIFIED (classification + condition_detail) | On state entry |
 | Payment OS v3.2 | CUSTODY_CONFIRMED (exit) | On all-resolved |
 | Payment OS v3.2 | ASSET_LIABILITY_SETTLED (write-off liability only — Payment OS applies deposit offset) | On write-off |
 | CSP Dashboard | Per-device custody state | Real-time |
@@ -434,6 +434,7 @@ Carry-fee as behavioral signal: CSP sees idle devices costing money → deploys 
 | v1.6 | April 6, 2026 | **Amendment pass (Round 2 reconciliation).** (B-AC-1) ACS emits liability only via ASSET_LIABILITY_SETTLED — removed deposit_held dependency, Payment OS applies deposit offset from its own truth. (B-AC-2/A5) Carry-fee emission cadence changed from "per settlement cycle (twice-weekly)" to daily (P_ACO_EMISSION_CADENCE). ACS owns its own clock — decoupled from settlement. (B-AC-3) P_ACO_WRITE_OFF_WINDOW default changed to "team proposes value." (B-AC-4) Added DEPLOYED → REASSIGNED transition on REALLOCATION_INITIATED from D&A OS. (A2) Canonical signal names assigned: DEPOSIT_ELIGIBILITY_UPDATED, CUSTODY_CONFIRMED, CUSTODY_PATTERN_BREACH, CUSTODY_PATTERN_CLEAR. All stale downstream version refs updated (Payment OS v3.0, Enforcement OS v1.7). |
 | v1.7 | April 6, 2026 | Round 3 reconciliation mechanical fixes. (1) Added CUSTODY_STATE_CHANGED to §7.2 Writes-To table (emitted in §4.3/§4.4 and consumed by Payment OS, but was missing from interface contract). (2) Fixed Enforcement OS version ref in §7.2 from v1.6 to v1.8. (3) AC-J1: Added guard to §4.4 DEPLOYED → REASSIGNED transition — REALLOCATION_INITIATED is rejected if connection is still active (deactivation signal not yet received). ACS logs rejection with reason = CONNECTION_STILL_ACTIVE. D&A OS must guarantee deactivation before emitting REALLOCATION_INITIATED. |
 | v1.8 | April 7, 2026 | **Cross-OS audit fixes (LOCKED decisions).** (S1-C) EXIT_COMPLETED handler added — §4.6: on EXIT_COMPLETED from Exit OS, all RETRIEVAL_PENDING devices auto-written-off, ASSET_LIABILITY_SETTLED emitted per device, Payment OS records POST_EXIT_RECOVERABLE_DUE for residual. EXIT_COMPLETED added to §7.1 Reads-From (Exit OS v1.10). (S1-D) CUSTODY_PATTERN_BREACH and CUSTODY_PATTERN_CLEAR removed from §7.2 Writes-To Enforcement OS rows — Enforcement does not consume custody patterns. If custody becomes enforcement-relevant, route through Quality OS. (S3-2) CL_DEACTIVATION_INITIATED canonical name added to §7.1 Reads-From (replaces generic "Customer deactivation"). |
+| v1.9 | April 8, 2026 | §7.2 canonicalized: DEPOSIT_ELIGIBILITY_UPDATED → CUSTODY_CONDITION_CLASSIFIED. RC-08/RC-09 pass. |
 
 ### Cross-OS Dependencies
 

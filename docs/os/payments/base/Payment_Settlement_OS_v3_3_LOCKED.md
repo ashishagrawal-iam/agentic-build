@@ -1,6 +1,6 @@
 # WIOM CSP SYSTEM
 # PAYMENT & SETTLEMENT OS
-## Version 3.3 — LOCKED
+## Version 3.4 — LOCKED
 
 ---
 
@@ -371,10 +371,10 @@ Asset Custody OS must guarantee finalized custody confirmation (or write-off per
 | Asset Custody OS | CUSTODY_CARRY_FEE_ACCRUED | Daily accrual |
 | Asset Custody OS | CUSTODY_CONDITION_CLASSIFIED | On event |
 | Asset Custody OS | ASSET_LIABILITY_SETTLED | On write-off |
-| Exit OS v1.10 | EXIT_TRIGGER_TRANCHE_1 | On S5 entry |
-| Exit OS v1.10 | EXIT_TRIGGER_TRANCHE_2 | On custody confirmation or write-off |
+| Exit OS v1.10 | EXIT_TRIGGER_SETTLEMENT (settlement_type = TRANCHE_1) | On S5 entry |
+| Exit OS v1.10 | EXIT_TRIGGER_SETTLEMENT (settlement_type = TRANCHE_2) | On custody confirmation or write-off |
 
-> **Note (v3.3):** ESR canonical name: EXIT_TRIGGER_SETTLEMENT with settlement_type = TRANCHE_1 / TRANCHE_2. EXIT_TRIGGER_TRANCHE_1 and EXIT_TRIGGER_TRANCHE_2 are Payment OS shorthand used throughout this document.
+> **Note (v3.3 → ESR amendment):** EXIT_TRIGGER_SETTLEMENT is the ESR canonical event name. The settlement_type discriminator (TRANCHE_1 / TRANCHE_2) identifies tranche. Prior references to EXIT_TRIGGER_TRANCHE_1 and EXIT_TRIGGER_TRANCHE_2 elsewhere in this document are shorthand for the discriminated canonical form.
 
 **Consumed event handler summary:**
 - COMP_CONNECTION_CREDIT_ISSUED (credit_type = CONNECTION_ENTITLEMENT) → wallet credit (BASE_PAYOUT). Subject to liability auto-adjust (priority 1). Immediate on receipt.
@@ -393,8 +393,8 @@ Asset Custody OS must guarantee finalized custody confirmation (or write-off per
 - CUSTODY_CARRY_FEE_ACCRUED → wallet debit (floor ₹0), overflow to liability. **This is the one direct ACS → Payment debit path.** It does not route through Compensation OS because carry fee has no posture impact and requires no economic decision. Compensation OS records carry fee in the entitlement ledger for reconciliation only.
 - CUSTODY_CONDITION_CLASSIFIED → deposit ledger debit (damage/loss claim)
 - ASSET_LIABILITY_SETTLED → deposit forfeiture + residual to liability (§7.2)
-- EXIT_TRIGGER_TRANCHE_1 → wallet state → SETTLING, Tranche 1 payout (§4.2, §4.7)
-- EXIT_TRIGGER_TRANCHE_2 → deposit reconciliation (§4.7)
+- EXIT_TRIGGER_SETTLEMENT (settlement_type = TRANCHE_1) → wallet state → SETTLING, Tranche 1 payout (§4.2, §4.7). settlement_type discriminator (TRANCHE_1/TRANCHE_2) identifies tranche.
+- EXIT_TRIGGER_SETTLEMENT (settlement_type = TRANCHE_2) → deposit reconciliation (§4.7)
 
 ### 7.2 Writes-To
 
@@ -579,6 +579,7 @@ Payment OS never writes to:
 | v3.1 | April 6, 2026 | Round 3 reconciliation amendments. (1) Signed amount processing rules added for COMP_CONNECTION_CREDIT_ISSUED (CO-J1): negative amounts = corrections/debits, ordering rule (credits first, then debits by priority), idempotency keyed on recharge_event_ref/correction_ref. (2) Upstream dependency versions updated: ACS v1.3→v1.7, Compensation v2.0→v2.2, Exit v1.7→v1.9, Enforcement→v1.8. |
 | v3.2 | April 6, 2026 | Cross-OS audit fix S2-6: explicit credit_sequence ordering statement added to §7.1 COMP_CONNECTION_CREDIT_ISSUED consumption rules. Per-partition FIFO on csp_id guarantees delivery order; out-of-sequence events rejected. |
 | v3.3 | April 7, 2026 | P199 reference corrected to P202 (PA_RECONCILIATION_SCHEDULE). P199 is DA_OVERRIDE_WATCHDOG_EXPIRY owned by D&A OS — collision resolved. P158 deprecated annotation added. §7.1 ESR canonical name note for EXIT_TRIGGER_SETTLEMENT. §7.2 ASSET_LIABILITY_SETTLED payload clarification (v2: total_liability only). No behavioral changes. S1-PA-29 fix: SUPERSEDED added to BANK_ACCOUNT_DEACTIVATED reason enum in §4.8 and §7.2 — implied by INV-PS-22 auto-deactivation when new account added but previously missing from enum. |
+| v3.4 | April 8, 2026 | §7.1 canonicalized: EXIT_TRIGGER_TRANCHE_1/2 → EXIT_TRIGGER_SETTLEMENT with settlement_type discriminator. RC-08/RC-09 pass. |
 
 ### Cross-OS Version Dependencies
 

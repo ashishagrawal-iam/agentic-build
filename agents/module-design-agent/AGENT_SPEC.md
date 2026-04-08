@@ -11,7 +11,7 @@ Conforms to AGENT_STACK_FORMAT.md v2.5. Format definitions per §3-§8, §10.1, 
 
 | Role | Type | Version Gate |
 |---|---|---|
-| SOURCE_OF_TRUTH | Module Design Template v1.5 — structure template (§0-§9) | v1.4 minimum |
+| SOURCE_OF_TRUTH | Module Design Template v1.5 — structure template (§0-§9) | v1.5 minimum |
 | SOURCE_OF_TRUTH | Constitution v2.1 — constraint document (§3 permissions, §13 architecture rules) | v2.1 minimum |
 | PRE-LOADED | OS_Index.md — routing layer, 14 OS structured summaries | Pre-loaded from reference/ |
 | SOURCE_OF_TRUTH | Primary OS document(s) — full read (§1-§5+) | Must be LOCKED |

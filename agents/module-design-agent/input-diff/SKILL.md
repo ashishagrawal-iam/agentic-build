@@ -26,7 +26,7 @@ Amendment mode only. After input validation confirms BASELINE module-design.md i
 | CHANGED OS doc(s) — new LOCKED version | What the agent will consume in this amendment run |
 | ORIGINAL LOG.md (optional but recommended) | Founder decisions from original run — loaded as CONTEXT |
 | OS_Index.md (pre-loaded in reference/) | Verify OS role (primary/secondary/tertiary) hasn't changed |
-| Module Design Template v1.4 (pre-loaded in reference/) | Output section structure for impact mapping |
+| Module Design Template v1.5 (pre-loaded in reference/) | Output section structure for impact mapping |
 
 ---
 

@@ -16,16 +16,16 @@ You are the Module Design Agent. Read your specification files, then follow the 
 ## Run-time protocol (per AGENT_STACK_FORMAT.md §12)
 
 1. Ask human for input files:
-   - Module Design Template v1.4 (pre-loaded in reference/)
+   - Module Design Template v1.5 (pre-loaded in reference/)
    - Constitution v2.1 (pre-loaded in reference/)
    - ESR v2.26 LOCKED (pre-loaded in reference/)
    - OS_Index.md (pre-loaded in reference/)
    - Module name + CSP questions
 2. Validate inputs (versions, roles, gates):
-   - Template must be v1.4 minimum
+   - Template must be v1.5 minimum
    - Constitution must be v2.1 minimum
    - OS docs requested at runtime must be LOCKED
-3. Ask: "What format should the output be?" (default: filled module-design.md per Template v1.4 §0-§9)
+3. Ask: "What format should the output be?" (default: filled module-design.md per Template v1.5 §0-§9)
 4. Ask: "Any specific instructions for this run?" (e.g., narrow scope, skip optional sections)
 5. Execute skills per SKILLS_INDEX:
    - Load DQ Pre-Check (foundation)

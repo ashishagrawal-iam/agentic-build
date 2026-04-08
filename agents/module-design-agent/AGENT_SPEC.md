@@ -11,7 +11,7 @@ Conforms to AGENT_STACK_FORMAT.md v2.5. Format definitions per §3-§8, §10.1, 
 
 | Role | Type | Version Gate |
 |---|---|---|
-| SOURCE_OF_TRUTH | Module Design Template v1.4 — structure template (§0-§9) | v1.4 minimum |
+| SOURCE_OF_TRUTH | Module Design Template v1.5 — structure template (§0-§9) | v1.4 minimum |
 | SOURCE_OF_TRUTH | Constitution v2.1 — constraint document (§3 permissions, §13 architecture rules) | v2.1 minimum |
 | PRE-LOADED | OS_Index.md — routing layer, 14 OS structured summaries | Pre-loaded from reference/ |
 | SOURCE_OF_TRUTH | Primary OS document(s) — full read (§1-§5+) | Must be LOCKED |
@@ -25,7 +25,7 @@ Conforms to AGENT_STACK_FORMAT.md v2.5. Format definitions per §3-§8, §10.1, 
 
 ### Runtime Input Flow
 
-Agent reads OS_Index (pre-loaded from reference/) → identifies relevant OS docs → asks human to provide them → validates LOCKED status → proceeds. If OS doc not LOCKED → K1 fires. If human cannot provide an identified OS doc → agent asks, does not guess. Template v1.4, Constitution v2.1, ESR v2.26, and OS_Index.md are pre-loaded from reference/ — no runtime ask needed for these.
+Agent reads OS_Index (pre-loaded from reference/) → identifies relevant OS docs → asks human to provide them → validates LOCKED status → proceeds. If OS doc not LOCKED → K1 fires. If human cannot provide an identified OS doc → agent asks, does not guess. Template v1.5, Constitution v2.1, ESR v2.26, and OS_Index.md are pre-loaded from reference/ — no runtime ask needed for these.
 
 VERSION GATE: If any REQUIRED input fails version or LOCKED gate → K0b fires.
 
@@ -50,13 +50,13 @@ Founder decisions from original run: CRITICAL — should be loaded when availabl
 
 ## INSTRUCTIONS (per §4)
 
-**Objective:** Produce a complete Module Design Doc (per Template v1.4 §0-§9) that defines the contract surface — module states, data fields, permissions, and validation rules — consumed downstream by backend (API endpoint creation) and frontend (UX decides screens/navigation).
+**Objective:** Produce a complete Module Design Doc (per Template v1.5 §0-§9) that defines the contract surface — module states, data fields, permissions, and validation rules — consumed downstream by backend (API endpoint creation) and frontend (UX decides screens/navigation).
 
 **Measure of success:**
 
 | # | Measure | Type |
 |---|---|---|
-| M1 | Every §0-§9 section filled — zero empty sections | Count: 10 sections |
+| M1 | Every §0-§9 section filled (including §0E for financial/custody modules) — zero empty sections | Count: 10+ sections |
 | M2 | Every §3.1 state uses exact OS enum — zero invented states | Binary per state |
 | M3 | Every §4.1 action maps to an OS transition — zero invented actions | Binary per action |
 | M4 | Every permission decision traces to Constitution §3 citation | Count match |
@@ -65,7 +65,7 @@ Founder decisions from original run: CRITICAL — should be loaded when availabl
 | M7 | Zero design questions surfaced that were resolvable by DQ pre-check (Steps 1-4) | Count: 0 |
 | M8 | Every gap flagged with PENDING_CONFIRMATION — zero silent inventions | Binary |
 
-**Output format:** Single markdown file `module-design.md` saved to `/docs/modules/{module-name}/`. Contains filled Template v1.4 §0-§9. §10 explicitly empty. Must be locked before downstream Surface Contract Agent can consume it. This is the default format — run-time may adjust per §12.
+**Output format:** Single markdown file `module-design.md` saved to `/docs/modules/{module-name}/`. Contains filled Template v1.5 §0-§9. §10 explicitly empty. Must be locked before downstream Surface Contract Agent can consume it. This is the default format — run-time may adjust per §12.
 
 **Constraints:**
 
@@ -137,7 +137,7 @@ Agent-specific:
 
 | Code | Check | Enforces | Severity | FAIL Action |
 |---|---|---|---|---|
-| C1 | All §0-§9 sections filled — zero empty | M1 | S1 | STOP |
+| C1 | All §0-§9 sections filled (§0E mandatory for financial/custody modules) — zero empty | M1 | S1 | STOP |
 | C2 | Every §3.1 state is exact OS enum | M2, K3 | S1 | STOP |
 | C3 | Every §4.1 action maps to OS transition | M3, K4 | S1 | STOP |
 | C4 | Every permission decision cites Constitution §3 | M4 | S2 | FLAG |

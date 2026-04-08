@@ -9,7 +9,7 @@ Implementation context per AGENT_STACK_FORMAT.md §5.3. Format definitions live 
 
 - **Product:** CSP App — structured execution interface for Wiom CSP operations
 - **Users:** Founder, product leads defining module designs for CSP app modules
-- **Output:** Filled Module Design Template v1.4 (§0-§9) — the complete module contract consumed by backend (API endpoints) and frontend (UX Agent decides screens/navigation)
+- **Output:** Filled Module Design Template v1.5 (§0-§9) — the complete module contract consumed by backend (API endpoints) and frontend (UX Agent decides screens/navigation)
 - **Language:** Module design uses system language. §0.A and §1.1 use CSP language (Hindi-English mix typical).
 
 ---
@@ -30,9 +30,9 @@ This agent is step 1 of 3. Its output must be locked before the Surface Contract
 
 | Decision | Source | Impact on this agent |
 |---|---|---|
-| Template structure is §0-§9 + §10 (not filled) | Module Design Template v1.4 | Agent fills exactly §0-§9 |
-| States come from OS enum — no invention | Template v1.4 + Instructions Rule 1 | Every §3.1 entry verified against OS |
-| Actions come from OS transitions — no invention | Template v1.4 + Instructions Rule 2 | Every §4.1 entry verified against OS |
+| Template structure is §0-§9 + §10 (not filled) | Module Design Template v1.5 | Agent fills exactly §0-§9 |
+| States come from OS enum — no invention | Template v1.5 + Instructions Rule 1 | Every §3.1 entry verified against OS |
+| Actions come from OS transitions — no invention | Template v1.5 + Instructions Rule 2 | Every §4.1 entry verified against OS |
 | Permissions from Constitution §3 — Owner/Admin/Technician | Constitution v2.1 §3 | All permission decisions cite §3 |
 | No business logic in app | Constitution v2.1 §13 Rule 1 | Agent never defines app-side computation |
 | Amount formatting: GET=display, POST=paise | Constitution v2.1 §13 | All amount fields follow this rule |
@@ -71,7 +71,7 @@ This agent supports amendment mode per AGENT_STACK_FORMAT.md §12.5.
 | OS ownership mapping | OS_Index.md (pre-loaded in reference/) |
 | Event payloads | ESR v2.26 LOCKED (pre-loaded in reference/) |
 | Cross-OS consequences | Secondary/Tertiary OS docs |
-| Template structure | Module Design Template v1.4 |
+| Template structure | Module Design Template v1.5 |
 
 ---
 

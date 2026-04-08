@@ -1,8 +1,8 @@
-# MODULE DESIGN TEMPLATE v1.4
+This t# MODULE DESIGN TEMPLATE v1.5
 
 **Status:** LOCKED
-**Supersedes:** v1.3
-**Amendment principle:** v1.3 §0-§10 are immutable. This version adds 8 sections to close gaps identified when the UX agent needs to design a screen from the Module Template alone. No v1.3 content changed, reworded, or removed.
+**Supersedes:** v1.4
+**Amendment principle:** v1.3 §0-§10 are immutable. v1.4 added 8 sections for UX agent completeness. v1.5 adds §0E (Behavioral Constraints) to convert emotional/social friction into structured, enforceable UX obligations. No prior content changed, reworded, or removed.
 **Rule:** Every module must pass this template before any design, spec, or build work begins.
 **Principle:** Start from user reality to validate relevance. Arrive at system truth to design correctly.
 
@@ -47,6 +47,60 @@ Answer with a realistic range (e.g., "1-3 typical, up to 15 at peak"). This dete
 - Whether batch/collapse behavior is needed
 
 If unknown → estimate from field operations, then validate.
+
+---
+
+## §0E. Behavioral Constraints (Structured) [NEW in v1.5]
+
+Functional JTBD defines what the system must do. Behavioral constraints define whether the CSP will actually do it.
+
+**Fill this AFTER §0A-§0D, BEFORE §1.** Every constraint must map to a UX obligation that can be validated by an executable skill. If you can't name the skill → it's prose, not a constraint. Remove it.
+
+### Constraint table
+
+| Constraint Type | Condition (what CSP feels/believes) | UX Obligation (what UI must do) | Primary Skill | Supporting Checks |
+|---|---|---|---|---|
+| Hesitation | CSP may delay action because ______ | Must surface ______ before CTA | SK40 (Consequence Visibility) | SK15 (2-Second Scan), A2 (Label Reality) |
+| Confusion | CSP may misinterpret ______ as ______ | Must clarify ______ inline | SK41 (Contradiction Resolution) | SK5 (Signal Coherence), C8 (Timing) |
+| Distrust | CSP may not trust ______ | Must confirm ______ after action | SK42 (Outcome Confirmation) | SK30 (Post-Action Refresh) |
+| Wrong mental model | CSP believes ______ instead of ______ | Must reframe via explanation + structure | SK41 (Contradiction Resolution) | SK2 (Label Reality), SK16 (Number Density / B4 structure) |
+
+**Rules:**
+- 3-5 constraints per module. Not exhaustive — only the ones that block execution.
+- Every row must have all 5 columns filled. Empty UX Obligation = delete the row.
+- Constraint Type is fixed: Hesitation, Confusion, Distrust, Wrong mental model. No other types.
+- **Wrong mental model ≠ just a label problem.** It requires structural reframing (how information is organized) + explanation (why what CSP believes is incorrect). SK2 alone is not enough — SK41 + B4 structure must also be checked.
+- **This section does NOT add UI elements.** It shapes how existing elements are framed, toned, and sequenced.
+
+### How it flows downstream
+
+```
+§0E constraint → SC Agent converts to → §4 behavioral assertion → UX Agent applies via → SK40/41/42
+```
+
+SC Agent instruction: "For each §0E row, create a §4 behavioral assertion: 'On [surface], [UX obligation] must be satisfied before/after [action]. Primary check: [primary skill]. Also verify: [supporting checks].'"
+
+### Example (NetBox Return)
+
+| Constraint Type | Condition | UX Obligation | Primary Skill | Supporting |
+|---|---|---|---|---|
+| Hesitation | "अगर वापस किया तो पैसा कटेगा?" — fears penalty | Show "₹20/दिन बंद हो जाएगा" adjacent to return CTA | SK40 | SK15, A2 |
+| Confusion | "खाली है फिर भी क्यों कट रहा है?" — empty + charging | Add explanation: "इंस्टॉल नहीं हुआ इसलिए शुल्क जारी" | SK41 | SK5 |
+| Distrust | "सच में बंद हो गया?" — doubts system | Success screen: "वापसी पूर्ण — ₹20/दिन बंद हो गया" | SK42 | SK30 |
+
+### Example (Wallet Withdrawal)
+
+| Constraint Type | Condition | UX Obligation | Primary Skill | Supporting |
+|---|---|---|---|---|
+| Hesitation | "कितना निकाल सकता हूँ?" — unsure of available | AVAILABLE_BALANCE as hero number, above CTA | SK40 | SK15, SK16 |
+| Wrong mental model | "सब पैसा मेरा है" — doesn't understand reserved | Show reserved vs available with structural separation + explanation | SK41 | SK2, SK16 (B4) |
+| Distrust | "पैसा गया कहाँ?" — withdrawal submitted but no confirmation | Success: "₹5,000 → HDFC ****4521 · प्रक्रिया में · ~24 घंटे" | SK42 | SK30 |
+
+### Gate
+
+**§0E is mandatory for modules with financial or custody actions.** Optional for read-only modules (e.g., Assurance Strip — no CSP action, no friction to address).
+
+If module has state-changing CTAs and §0E is empty → flag as incomplete. Proceed to §1 only after filling.
 
 ---
 
@@ -395,7 +449,17 @@ Only after locking §0-§9 (including v1.4 additions):
 
 **All 9 additions are facts the OS already contains.** The template now extracts them explicitly so the UX agent has complete information before designing.
 
+## v1.5 Amendment Summary
+
+| Section | Type | What It Adds |
+|---|---|---|
+| §0E — Behavioral Constraints | NEW | Converts CSP hesitation, confusion, distrust, and wrong mental models into structured UX obligations that flow through the pipeline (§0E → SC §4 assertion → SK40/41/42). |
+
+**Why:** Functional JTBD ensures correctness. §0E ensures the CSP actually acts. Without it, modules are correct but CSPs hesitate, misunderstand consequences, or don't trust outcomes. UAT gap analysis (31 findings) showed 22% of failures traced to "CSP doesn't understand what happens" — a gap no prior section addressed.
+
+**Gate:** Mandatory for modules with financial or custody actions. Optional for read-only modules.
+
 ---
 
-*Module Design Template v1.4 | April 8, 2026 | LOCKED*
-*v1.3 content: unchanged. v1.4 additions: 6 new sections, 3 expanded sections.*
+*Module Design Template v1.5 | April 8, 2026 | LOCKED*
+*v1.3 content: unchanged. v1.4 additions: 6 new sections, 3 expanded sections. v1.5 addition: §0E Behavioral Constraints.*

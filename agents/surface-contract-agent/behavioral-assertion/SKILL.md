@@ -1,5 +1,5 @@
 # Behavioral Assertion Compiler
-## SKILL.md — Version 1.0
+## SKILL.md — Version 1.1
 
 Conforms to AGENT_STACK_FORMAT.md §5.4 (9-section skill format).
 
@@ -21,7 +21,7 @@ After Invariant Compiler completes. Last content-producing skill. Uses Sections 
 
 | Input | Why |
 |---|---|
-| Filled Module Template (§1, §3.2, §3.3, §3.4, §3.5, §6, §8) | Source for all behavioral assertions |
+| Filled Module Template (§0E, §1, §3.2, §3.3, §3.4, §3.5, §4.1, §5.3, §6, §6.2, §8) | Source for all behavioral assertions |
 | Sections 1-3 output (from Skills 1-3) | Terminology consistency — locked contract terms supersede |
 
 ---
@@ -53,7 +53,39 @@ Step 4: For terminal/departing states
   → Expected behavior: "see confirmation, card exits"
   → Time constraint: display duration (server-configured)
 
-Step 5: Run determinism test on every active state
+Step 5: Read Module Template §0E (Behavioral Constraints) [v1.5]
+  → For EACH §0E row, create a behavioral assertion block:
+    "On [surface], [UX obligation] must be satisfied before/after [action].
+     Primary check: [primary skill]. Also verify: [supporting checks]."
+  → Constraint type maps to assertion structure:
+    - Hesitation → "Before [CTA], surface [consequence/info] — SK40"
+    - Confusion → "Adjacent to [element], clarify [X] inline — SK41"
+    - Distrust → "After [action], confirm [outcome] with specifics — SK42"
+    - Wrong mental model → "Structure [section] to separate [X] from [Y], explain via [method] — SK41 + B4"
+  → Each assertion must trace to specific §0E row (citation: "§0E row N")
+  → IF module has financial/custody CTAs and §0E is empty → S2 FLAG
+
+Step 6: Read Module Template §4.1 — Execution Mode per CTA
+  → For each CTA, add execution mode to assertion block:
+    - DIRECT: "CTA triggers immediate action. Optimistic UI applies."
+    - ACTION_SHEET: "CTA opens confirmation sheet. No immediate action."
+    - DRILLDOWN_REQUIRED: "CTA navigates to detail. Action on detail screen."
+  → Mode is declared — not chosen by UX Agent
+
+Step 7: Read Module Template §5.3 — CSP-visible events
+  → For each event marked as CSP-visible:
+    - Create event surfacing assertion:
+      "When [event] fires, CSP sees [surface_how] with [urgency] priority"
+    - Surface types: ledger entry / badge change / banner / notification
+    - Each assertion traces to §5.3 row
+
+Step 8: Read Module Template §6.2 — Optimistic UI rollback
+  → For each DIRECT action, add rollback assertion:
+    "If server rejects [action], UI reverts to [previous state] + shows error toast
+     with structured reason. If underlying state changed, card updates to actual state."
+  → Universal: "UI success is never authoritative over server rejection"
+
+Step 9: Run determinism test on every active state
   → "Is there exactly ONE correct outcome?"
   → Strictly yes → ✅ Deterministic
   → One intent, multiple valid paths → ⚠️ Semi-deterministic.
@@ -62,13 +94,13 @@ Step 5: Run determinism test on every active state
   → Multiple valid outcomes → ❌ Non-deterministic.
      Flag for founder. K7 fires. Do not proceed.
 
-Step 6: Terminology check
+Step 10: Terminology check
   → Assertion language must match locked Sections 1-3 terminology
   → IF Module Template uses pre-fix language but locked contract uses OS term
      → use contract term
   → Locked contract supersedes Module Template for terminology
 
-Step 7: Output Section 4 of surface-contract.md
+Step 11: Output Section 4 of surface-contract.md
 ```
 
 ---
@@ -82,6 +114,11 @@ R4: IF §6 has no entry for a state → derive from §3.3 + §3.5. Note the gap.
 R5: IF any active state is ❌ non-deterministic → K7 fires. STOP.
 R6: IF structural consequence not in §3.3 → remove. No invented mechanics.
 R7: IF terminology differs between Module Template and locked Sections 1-3 → use locked contract term.
+R8: IF §0E row exists but no corresponding §4 assertion → S1 STOP. Every §0E constraint must become an assertion.
+R9: IF §0E constraint type is "Wrong mental model" → assertion must reference BOTH SK41 (contradiction) AND B4 (structural reframing). SK2 alone is not enough.
+R10: IF §5.3 event marked CSP-visible but no event surfacing assertion → S1 STOP.
+R11: IF DIRECT action in §4.1 but no rollback assertion from §6.2 → S1 STOP.
+R12: IF module has financial/custody CTAs and §0E is empty → S2 FLAG. "Behavioral constraints not defined — CSP friction points may be missed."
 
 ---
 
@@ -162,6 +199,10 @@ Time constraint:
 | Structural consequence invented | S1 | STOP |
 | Failure signal borrows another state's citation | S2 | FLAG — correct citation |
 | Terminology mismatch with locked Sections 1-3 | S2 | FLAG — use contract term |
+| §0E constraint without §4 assertion | S1 | STOP — every constraint must convert |
+| §5.3 CSP-visible event without surfacing assertion | S1 | STOP |
+| DIRECT action without rollback assertion (§6.2) | S1 | STOP |
+| Financial/custody module with empty §0E | S2 | FLAG — friction points may be missed |
 
 ---
 
@@ -194,4 +235,4 @@ Time constraint:
 
 ---
 
-*Behavioral Assertion Compiler — SKILL.md v1.0*
+*Behavioral Assertion Compiler — SKILL.md v1.1*

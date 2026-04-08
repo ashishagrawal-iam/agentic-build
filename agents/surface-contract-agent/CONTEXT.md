@@ -1,5 +1,5 @@
 # Surface Contract Agent — Shared Context
-## Version 1.0
+## Version 1.1
 
 Implementation context per AGENT_STACK_FORMAT.md §5.3. Format definitions live in AGENT_STACK_FORMAT.md — not restated here.
 
@@ -40,7 +40,15 @@ This agent is step 2 of 3. It consumes locked module-design.md and produces surf
 | Locked contract terminology supersedes Module Template | Conformance check 11 | §4 uses contract terms, not pre-fix language |
 | Allowed deviations only from §3.2/§3.5 | Instructions §4 process | No inferred alternate paths |
 | Label key naming: [surface].[category].[specific] | Instructions §2 convention | Consistent key format |
-| 14-check conformance gate before submission | Instructions self-check | Output not emitted without passing |
+| 22-check conformance gate before submission | Instructions self-check | Output not emitted without passing |
+| §0E behavioral constraints → §4 assertions | Template v1.5 §0E instruction | Every constraint row becomes an assertion with SK40/41/42 |
+| Temporal signals (§3.8) in JSON | Template v1.4 | UX Agent needs dates/deadlines as fields |
+| Execution mode per CTA (§4.1) | Template v1.4 | Module declares mode — UX enforces |
+| Blocked reasons (§3.2) as label keys | Template v1.4 | UX Agent shows why CTA is disabled |
+| Data cardinality (§3.6) and volatility (§3.7) | Template v1.4 | UX Agent decides card vs list, refresh strategy |
+| CSP-visible events (§5.3) as assertions | Template v1.4 | UX Agent knows what events to surface and how |
+| Rollback assertions (§6.2) for DIRECT actions | Template v1.4 | UX Agent implements optimistic UI safely |
+| Data dependencies (§2.5) as loading metadata | Template v1.4 | UX Agent designs skeleton states and progressive disclosure |
 
 ---
 
@@ -63,6 +71,17 @@ This agent is step 2 of 3. It consumes locked module-design.md and produces surf
 | No-action states | Module Template §3.5 |
 | Failure modes | Module Template §6 |
 | Success criteria | Module Template §8 |
+| Behavioral constraints | Module Template §0E (v1.5) |
+| Data dependencies | Module Template §2.5 (v1.4) |
+| Blocked reasons (Hindi) | Module Template §3.2 (v1.4) |
+| Data cardinality | Module Template §3.6 (v1.4) |
+| Volatility | Module Template §3.7 (v1.4) |
+| Temporal signals | Module Template §3.8 (v1.4) |
+| Display format rules | Module Template §3.9 (v1.4) |
+| Execution mode per CTA | Module Template §4.1 (v1.4) |
+| Permission matrix | Module Template §4.3 (v1.4) |
+| CSP-visible events | Module Template §5.3 (v1.4) |
+| Optimistic UI rollback | Module Template §6.2 (v1.4) |
 
 ---
 
@@ -80,4 +99,4 @@ This agent is step 2 of 3. It consumes locked module-design.md and produces surf
 
 ---
 
-*Surface Contract Agent — Shared Context v1.0*
+*Surface Contract Agent — Shared Context v1.1*

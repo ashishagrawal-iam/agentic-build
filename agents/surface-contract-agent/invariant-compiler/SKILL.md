@@ -1,5 +1,5 @@
 # Invariant Compiler
-## SKILL.md — Version 1.0
+## SKILL.md — Version 1.1
 
 Conforms to AGENT_STACK_FORMAT.md §5.4 (9-section skill format).
 
@@ -26,6 +26,9 @@ After Label Key Registry Builder completes. Uses Sections 1-2 as cross-reference
 | Primary/Secondary/Tertiary OS docs | States, transitions, rules for invariant derivation |
 | Constitution v2.1 (§3) | Permission gates |
 | Module Template §6 | Failure modes — each prevented failure = one invariant |
+| Module Template §6.2 | Optimistic UI rollback — each DIRECT action gets rollback invariant |
+| Module Template §2.5 | Data dependency chain — loading order invariants |
+| Module Template §4.1 | Execution mode per CTA — mode consistency invariants |
 
 ---
 
@@ -53,12 +56,28 @@ Step 5: From Module Template §6 (failure modes)
 Step 6: From data integrity
   → Derive invariants for ID uniqueness, nullable field rules, display formatting
 
-Step 7: Cross-reference coverage
+Step 7: From Module Template §6.2 (optimistic UI rollback)
+  → For each DIRECT action: derive rollback invariant
+  → "IF server rejects [action], UI reverts to previous state within [N]ms"
+  → "UI never shows success when server shows failure" — universal invariant
+  → If state changed during attempt → card updates to actual state after revert
+
+Step 8: From Module Template §2.5 (data dependency chain)
+  → For each dependency: derive loading order invariant
+  → "Field [X] must not render until [Y] is loaded" — prevents partial display
+  → "Skeleton state shown while [dependency] loads" — ensures no blank screen
+
+Step 9: From Module Template §4.1 (execution mode)
+  → For each CTA: derive mode invariant
+  → "CTA [X] executes as [DIRECT/ACTION_SHEET/DRILLDOWN_REQUIRED]"
+  → Mode is declared by Module Template — UX Agent enforces, does not choose
+
+Step 10: Cross-reference coverage
   → Every state in Section 1 must have ≥1 invariant
   → Every permission gate must have ≥1 invariant
   → Every failure mode in §6 must have ≥1 invariant
 
-Step 8: Output Section 3 of surface-contract.md
+Step 11: Output Section 3 of surface-contract.md
 ```
 
 ---
@@ -72,6 +91,9 @@ R4: IF invariant has no OS citation → add citation or remove invariant.
 R5: IF a state has no invariant → S2 FLAG — coverage gap.
 R6: IF a permission gate has no invariant → S2 FLAG — coverage gap.
 R7: IF a failure mode in §6 has no invariant → S2 FLAG.
+R8: IF DIRECT action in §4.1 has no rollback invariant from §6.2 → S1 STOP.
+R9: IF data dependency in §2.5 has no loading order invariant → S2 FLAG.
+R10: IF CTA has no execution mode invariant from §4.1 → S1 STOP.
 
 ---
 
@@ -90,6 +112,9 @@ Section 3 (Invariants) of surface-contract.md: one-line testable binary assertio
 | State with zero invariants | S2 | FLAG — coverage gap |
 | Permission gate with zero invariants | S2 | FLAG |
 | Failure mode (§6) with zero invariants | S2 | FLAG |
+| DIRECT action without rollback invariant (§6.2) | S1 | STOP |
+| Data dependency without loading invariant (§2.5) | S2 | FLAG |
+| CTA without execution mode invariant (§4.1) | S1 | STOP |
 
 ---
 
@@ -116,4 +141,4 @@ Section 3 (Invariants) of surface-contract.md: one-line testable binary assertio
 
 ---
 
-*Invariant Compiler — SKILL.md v1.0*
+*Invariant Compiler — SKILL.md v1.1*

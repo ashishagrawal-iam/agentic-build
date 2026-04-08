@@ -1,5 +1,5 @@
 # Surface Contract Agent — Skills Index
-## Version 1.0
+## Version 1.1
 
 Routing contract per AGENT_STACK_FORMAT.md §5.2.
 
@@ -14,7 +14,7 @@ Routing contract per AGENT_STACK_FORMAT.md §5.2.
 | 3 | Invariant Compiler | /invariant-compiler/ | Domain | Yes | Derive testable binary assertions with OS citations |
 | 4 | Behavioral Assertion Compiler | /behavioral-assertion/ | Domain | Yes | Compile expected behavior per state from Module Template |
 | 5 | DQ Pre-Check | /dq-pre-check/ | Foundation | Yes | 5-step gate before any design question reaches founder |
-| 6 | Conformance Self-Check | /conformance-self-check/ | Domain | Yes | 14-check validation before output emission |
+| 6 | Conformance Self-Check | /conformance-self-check/ | Domain | Yes | 22-check validation before output emission (covers v1.3-v1.5) |
 
 ---
 
@@ -59,4 +59,4 @@ Then sequential: response-json → label-key-registry → invariant-compiler →
 
 ---
 
-*Surface Contract Agent — Skills Index v1.0*
+*Surface Contract Agent — Skills Index v1.1*

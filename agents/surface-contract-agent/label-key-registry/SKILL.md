@@ -1,5 +1,5 @@
 # Label Key Registry Builder
-## SKILL.md — Version 1.0
+## SKILL.md — Version 1.1
 
 Conforms to AGENT_STACK_FORMAT.md §5.4 (9-section skill format).
 
@@ -24,6 +24,8 @@ After Response JSON Builder completes Section 1. Uses Section 1 enums as cross-r
 | Section 1 output (from Skill 1) | Enums and fields to derive keys from |
 | Primary/Secondary/Tertiary OS docs (§3/§4, §5) | OS states, events, parameters for key derivation |
 | Module Template §2.2 | Truth types for completeness check |
+| Module Template §3.2 (blocked reasons) | Hindi blocked reason labels per CTA condition |
+| Module Template §3.9 (display format) | Format annotations per value type |
 
 ---
 
@@ -53,18 +55,32 @@ Step 6: For each deposit type (OS cross-ledger events)
   → Create key: deposit.type.[specific]
   → E.g., deposit.type.initialDeposit
 
-Step 7: For each UI element (badges, CTAs, navigation)
+Step 7: For each blocked reason from §3.2
+  → Create key: [surface].blocked.[specific]
+  → Hindi value from §3.2 "If blocked, reason (CSP language)" column
+  → English value derived from condition column
+  → Every condition that blocks a CTA must have a label key
+  → E.g., wallet.blocked.notWithdrawalDay → "आज निकासी का दिन नहीं है" / "Not a withdrawal day"
+
+Step 8: For each display format from §3.9
+  → Add format annotation to key metadata (not a separate key)
+  → Currency: ₹ + comma-separated, Lakh system for large
+  → Rate: ₹X/दिन format
+  → Date: DD MMM (Hindi month names)
+  → Relative time: "X मिनट/घंटे/दिन पहले"
+
+Step 9: For each UI element (badges, CTAs, navigation)
   → Create key: [surface].badge.[specific], [surface].cta.[specific]
   → E.g., wallet.badge.provisional, wallet.cta.withdraw
 
 Step 8: For each key
   → Provide Hindi value + English value
 
-Step 9: Cross-reference against Section 1
+Step 10: Cross-reference against Section 1
   → Every enum in Section 1 must have corresponding key(s)
   → No orphan keys (key with no Section 1 reference)
 
-Step 10: Output Section 2 of surface-contract.md
+Step 11: Output Section 2 of surface-contract.md
 ```
 
 ---
@@ -77,6 +93,8 @@ R3: IF field removed from an endpoint → remove its label keys too.
 R4: IF OS trigger term used → key specific value matches exact OS term. Never interpret.
 R5: IF entry type absent from OS exhaustive table → flag PENDING_CONFIRMATION for the key.
 R6: IF new key needed that doesn't trace to OS state/event/parameter → flag as design question, route to DQ Pre-Check.
+R7: IF §3.2 blocked reason exists but no label key → S1 STOP. UX Agent cannot show disabled CTA reason without key.
+R8: IF §3.9 display format defined but no format annotation on key → S2 FLAG.
 
 ---
 
@@ -94,6 +112,8 @@ Section 2 (Label Key Registry) of surface-contract.md: exhaustive key list with 
 | Orphan key (no Section 1 reference) | S2 | FLAG — remove |
 | Key uses interpreted term instead of OS term | S1 | STOP |
 | Entry type absent from OS, not flagged | S1 | ABORT |
+| §3.2 blocked reason without label key | S1 | STOP — UX cannot show reason |
+| §3.9 display format without annotation | S2 | FLAG |
 
 ---
 
@@ -120,4 +140,4 @@ Section 2 (Label Key Registry) of surface-contract.md: exhaustive key list with 
 
 ---
 
-*Label Key Registry Builder — SKILL.md v1.0*
+*Label Key Registry Builder — SKILL.md v1.1*

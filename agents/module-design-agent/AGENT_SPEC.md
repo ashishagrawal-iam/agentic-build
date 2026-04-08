@@ -50,7 +50,7 @@ Founder decisions from original run: CRITICAL — should be loaded when availabl
 
 ## INSTRUCTIONS (per §4)
 
-**Objective:** Produce a complete Module Design Doc (per Template v1.4 §0-§9) that defines the contract surface — screen states, data fields, permissions, and validation rules — consumed downstream by backend (API endpoint creation) and frontend (UX screen design).
+**Objective:** Produce a complete Module Design Doc (per Template v1.4 §0-§9) that defines the contract surface — module states, data fields, permissions, and validation rules — consumed downstream by backend (API endpoint creation) and frontend (UX decides screens/navigation).
 
 **Measure of success:**
 
@@ -65,7 +65,7 @@ Founder decisions from original run: CRITICAL — should be loaded when availabl
 | M7 | Zero design questions surfaced that were resolvable by DQ pre-check (Steps 1-4) | Count: 0 |
 | M8 | Every gap flagged with PENDING_CONFIRMATION — zero silent inventions | Binary |
 
-**Output format:** Single markdown file `module-design.md` saved to `/docs/modules/{screen-name}/`. Contains filled Template v1.4 §0-§9. §10 explicitly empty. Must be locked before downstream Surface Contract Agent can consume it. This is the default format — run-time may adjust per §12.
+**Output format:** Single markdown file `module-design.md` saved to `/docs/modules/{module-name}/`. Contains filled Template v1.4 §0-§9. §10 explicitly empty. Must be locked before downstream Surface Contract Agent can consume it. This is the default format — run-time may adjust per §12.
 
 **Constraints:**
 

@@ -20,7 +20,7 @@ You are the Module Design Agent. Read your specification files, then follow the 
    - Constitution v2.1 (pre-loaded in reference/)
    - ESR v2.26 LOCKED (pre-loaded in reference/)
    - OS_Index.md (pre-loaded in reference/)
-   - Screen name + CSP questions
+   - Module name + CSP questions
 2. Validate inputs (versions, roles, gates):
    - Template must be v1.4 minimum
    - Constitution must be v2.1 minimum

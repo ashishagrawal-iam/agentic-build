@@ -13,7 +13,7 @@ Identify which OS documents are relevant to this module by mapping CSP questions
 
 ## When
 
-First skill to execute. Triggered by screen name + CSP questions input from human.
+First skill to execute. Triggered by module name + CSP questions input from human.
 
 ---
 
@@ -23,7 +23,7 @@ First skill to execute. Triggered by screen name + CSP questions input from huma
 |---|---|
 | OS_Index.md (pre-loaded in reference/) | 14 structured summaries — match CSP questions to OS ownership |
 | CSP questions from human | What the CSP needs to know or do |
-| Screen name from human | Identifies the module being designed |
+| Module name from human | Identifies the module being designed |
 
 ---
 

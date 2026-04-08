@@ -8,8 +8,8 @@ Implementation context per AGENT_STACK_FORMAT.md §5.3. Format definitions live 
 ## Domain
 
 - **Product:** CSP App — structured execution interface for Wiom CSP operations
-- **Users:** Founder, product leads defining module designs for CSP app screens
-- **Output:** Filled Module Design Template v1.4 (§0-§9) — the contract surface consumed by backend (API endpoints) and frontend (UX screen design)
+- **Users:** Founder, product leads defining module designs for CSP app modules
+- **Output:** Filled Module Design Template v1.4 (§0-§9) — the complete module contract consumed by backend (API endpoints) and frontend (UX Agent decides screens/navigation)
 - **Language:** Module design uses system language. §0.A and §1.1 use CSP language (Hindi-English mix typical).
 
 ---

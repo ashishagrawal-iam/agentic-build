@@ -60,7 +60,7 @@ Amendment mode:
 | Human provides additional CSP questions | os-mapping forward. Minor version bump. |
 | Human provides corrected OS doc | os-loading forward. Log. |
 | Validation fails | template-filling (failing sections) + validation. |
-| Human changes screen name | All skills. Major version bump. |
+| Human changes module name | All skills. Major version bump. |
 | JUDGMENT decision modifies a skill output | Affected skill forward + validation. |
 | OS document updated to new LOCKED version | Amendment mode: input-diff → full re-derive → output-comparison → validation |
 | ESR updated to new LOCKED version | Amendment mode: input-diff → full re-derive → output-comparison → validation |

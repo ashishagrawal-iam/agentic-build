@@ -23,7 +23,7 @@ Run-time instructions: none (build-time log)
 [2026-04-07] LAYER 2: 8 measures of success (M1-M8) proposed and confirmed by human.
 [2026-04-07] LAYER 2: Output clarified — this agent produces ONLY module-design.md. Surface contract is downstream agent (separate step, separate lock gate).
 [2026-04-07] DECISION: Output is single file module-design.md, not module-design.md + surface-contract.md. TYPE: STRUCTURAL. AUTHORITY: Human confirmed three-agent chain — this is agent 1 only.
-[2026-04-07] LAYER 2: Output format confirmed: single file `/docs/modules/{screen-name}/module-design.md`, §10 empty, must lock before downstream.
+[2026-04-07] LAYER 2: Output format confirmed: single file `/docs/modules/{module-name}/module-design.md`, §10 empty, must lock before downstream.
 [2026-04-07] LAYER 2: 4 skill bindings, 8 prohibitions, 3 decision restrictions confirmed.
 [2026-04-07] LAYER 2: 7 agent-specific kill conditions (K1-K7) proposed and confirmed.
 [2026-04-07] LAYER 2: Human confirmed Layer 2 complete.

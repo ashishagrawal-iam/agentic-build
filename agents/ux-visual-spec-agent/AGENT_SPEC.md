@@ -21,7 +21,7 @@ VERSION GATE: If surface contract not locked → K0b fires.
 
 ## INSTRUCTIONS (per §4)
 
-**Objective:** Produce a Visual Spec from a locked Surface Contract that defines screen layouts, component hierarchy, token usage, and interaction patterns — plus a web mock for human verification — so that a frontend developer agent can build the app screens without design ambiguity.
+**Objective:** Design all surfaces for a module so that a CSP can see system truth, take the correct action, and understand consequences — with minimum cognitive load, zero interpretation on primary surfaces, and execution speed under 2 seconds per decision. Output is a Visual Spec + Web Mock that a frontend developer agent can build from without ambiguity.
 
 **Measure of success:**
 
